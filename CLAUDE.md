@@ -34,6 +34,11 @@ time.
    from the description (the debug APK or Dev installer stays on the pull request's CI run, and every push to
    `main` builds a new one) and always before a release. A problem found then is fixed in a new
    pull request.
+5. **Screenshots** (the Windows app on Windows, a picture of every step, `docs/testing.md`) run only
+   when started. Start them on the branch
+   (`gh api -X POST repos/{owner}/{repo}/actions/workflows/screenshots.yml/dispatches -f ref=<branch>`)
+   only when the owner asks, or when a change to the Windows UI needs to be seen. Then add a step
+   for every fix a person can see to `windows/scripts/screenshots.mjs` and make sure the run is green.
 
 ## Never do these without asking first (and saying why)
 

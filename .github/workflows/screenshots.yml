@@ -1,0 +1,87 @@
+# Screenshot run (docs/testing.md, "Screenshot run"): the real Time Tracker for Windows on a Windows
+# machine, walked through screen by screen (English and Dutch, light and dark),
+# with a picture of every step. Screens that need a sign-in are not covered.
+# Only by hand, when a change needs it (Actions > Screenshots > Run workflow, pick the branch):
+# it doesn't run on every pull request.
+#
+# Results: the run's summary, its "screenshots" artifact, and the branch
+# screenshots/<branch> (README.md with every step, pictures in shots/), readable on GitHub
+# without downloading anything.
+name: Screenshots
+
+on:
+  workflow_dispatch:
+  # TEMPORARY, removed before merge: lets this pull request check the new run once.
+  pull_request:
+
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  # Only to push the results branch screenshots/<branch>.
+  contents: write
+
+jobs:
+  screenshots:
+    name: Windows screenshots
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: windows/.nvmrc
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+
+      - name: Cache Electron downloads
+        uses: actions/cache@v6
+        with:
+          path: ~/AppData/Local/electron/Cache
+          key: electron-${{ runner.os }}-${{ hashFiles('windows/package-lock.json') }}
+          restore-keys: electron-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build and walk through the app
+        run: npm run screenshots
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: cat screenshots-out/README.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Publish the results to a branch
+        if: always()
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: screenshots/${{ github.head_ref || github.ref_name }}
+        run: |
+          [ -d screenshots-out ] || exit 0
+          cd screenshots-out
+          git init -q
+          git checkout -q -b "$BRANCH"
+          git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "Screenshot run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${REPO}" "$BRANCH"
+          echo "Results: https://github.com/${REPO}/tree/${BRANCH}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: windows/screenshots-out/
+          retention-days: 3
+          if-no-files-found: ignore
