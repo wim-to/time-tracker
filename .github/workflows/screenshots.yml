@@ -11,8 +11,6 @@ name: Screenshots
 
 on:
   workflow_dispatch:
-  # TEMPORARY, removed before merge: lets this pull request check the new run once.
-  pull_request:
 
 concurrency:
   group: screenshots-${{ github.ref }}
