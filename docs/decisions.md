@@ -1,5 +1,25 @@
 # Technical decisions
 
+## 2026-12-03: Android emulator tests, started by hand when a change needs them
+
+Some bugs only show on a device (a gesture, a screen that loses its state when the phone turns),
+and unit tests can't see them. The android-app template and Planner now run the debug APK on an
+emulator in CI; the Android app here got the same check (`.github/workflows/emulator.yml`,
+`android/scripts/emulator-flows.sh`, `docs/testing.md`, "Android emulator tests"): an Android 14
+emulator (Pixel 6), walked through with `adb` and `uiautomator` taps from a shell script, with a
+small, tested Python helper. Every step keeps a screenshot, and the results are pushed to a
+branch `emulator-results/<branch>` so they can be read on GitHub without downloading anything.
+The owner chose to run it only by hand (Actions → Run workflow, or a session starts it), not on
+every pull request: a run takes 10 to 15 minutes and most changes don't need a device. It is not
+a required status check. No new dependency, and no app code changed (no demo mode). Without a
+Notion account on the emulator it covers what a signed-out person can do: the setup screen,
+Settings, the workspace form, theme, the app's own language setting, rotation and the largest
+text. Everything behind the sign-in (timer, recent entries, presets, saving a workspace) is out
+of scope for now; a debug-only demo mode with made-up data would be the next step. Rejected:
+instrumented or Compose UI tests (they need AndroidX Test and Compose test libraries and are
+harder for the owner to read than a page of screenshots) and running it on every pull request
+(slower pull requests for changes that don't need it). The Windows app is not covered.
+
 ## 2026-11-24: Status bar icon keeps Material's 2dp padding
 
 The status bar and lock screen icon (`ic_notification.xml`) drew the dial edge to edge on its

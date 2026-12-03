@@ -1,0 +1,100 @@
+# Emulator tests (docs/testing.md, "Emulator tests"): the Android app's debug APK on a real Android
+# emulator, walking through the app with real taps, a rotation, dark mode, the largest text and Dutch.
+# Only by hand, when a change needs it (Actions > Emulator tests > Run workflow, pick the branch):
+# it takes 10 to 15 minutes, so it doesn't run on every pull request.
+#
+# Results: the run's summary, its "emulator-results" artifact, and the branch
+# emulator-results/<branch> (README.md with every check, screenshots in shots/, videos in video/),
+# readable on GitHub without downloading anything.
+name: Emulator tests
+
+on:
+  workflow_dispatch:
+  # TEMPORARY, removed before merge: lets this pull request check the new flows once.
+  pull_request:
+
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  # Only to push the results branch emulator-results/<branch>.
+  contents: write
+
+jobs:
+  flows:
+    name: Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - name: Check out (full history, needed for git-describe versions)
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle (with caching)
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          # Open-source (MIT) cache implementation, no extra terms of use.
+          cache-provider: basic
+
+      - name: Build the debug APK
+        run: ./gradlew assembleDebug
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Walk through the app on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          working-directory: android
+          disable-animations: true
+          script: bash scripts/emulator-flows.sh "$(ls app/build/outputs/apk/debug/*.apk | head -1)" emulator-out
+
+      - name: Summary
+        if: always()
+        run: cat emulator-out/README.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Publish the results to a branch
+        if: always()
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: emulator-results/${{ github.ref_name }}
+        run: |
+          [ -d emulator-out ] || exit 0
+          cd emulator-out
+          git init -q
+          git checkout -q -b "$BRANCH"
+          git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "Emulator tests, run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${REPO}" "$BRANCH"
+          echo "Results: https://github.com/${REPO}/tree/${BRANCH}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: emulator-results
+          path: android/emulator-out/
+          retention-days: 3
+          if-no-files-found: ignore
