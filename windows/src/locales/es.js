@@ -122,6 +122,8 @@ export default {
   titleRefreshTimers: 'Actualizar temporizadores activos',
   titleStartNewTimer: 'Iniciar nuevo temporizador',
   titleDismiss: 'Descartar',
+  updateReady: 'La versión {version} está lista para instalarse.',
+  btnRestartToUpdate: 'Reiniciar',
 
   // Back button
   btnBack: '←',

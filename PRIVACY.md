@@ -1,6 +1,6 @@
 # Privacy policy
 
-_Last updated: 2026-11-06_
+_Last updated: 2026-12-03_
 
 Time Tracker (Windows and Android; published as "Time Tracker for Notion") has no analytics, advertising or crash reporting. Its only server of its own is the sign-in and sync server described below; timer notifications on Android go through Google's Firebase Cloud Messaging.
 
@@ -13,6 +13,7 @@ Time Tracker (Windows and Android; published as "Time Tracker for Notion") has n
   - *Timer notifications* (only while settings sync is on): each phone gives the server its push address (a Firebase Cloud Messaging token), which it keeps under your Notion workspace ID and user ID, at most 10 per user. When you start, change or stop a timer on Windows, the PC sends the running timer (its Notion page ID, start time, description, workspace and project IDs) to the server, which passes it on to your phones through Firebase and does not keep it. Turning sync off, signing out or **Delete synced settings** removes the phone's push address.
   - It keeps no logs of its own. Cloudflare, which runs it, sees the requests like any web host does (for example your IP address), under [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
 - **Google Firebase Cloud Messaging** (Android, only while settings sync is on): delivers the timer notifications above. To get a push address, the Android app registers with Firebase, which sees your phone's app installation ID and IP address, under [Google's privacy policy](https://policies.google.com/privacy) and the [Firebase privacy information](https://firebase.google.com/support/privacy). The message itself carries the timer details above. No Firebase analytics or crash reporting is used.
+- **Updates (Windows app only).** A few times a day the installed app asks GitHub (github.com) whether a newer Time Tracker release exists and, if so, downloads it from GitHub's release storage. It sends nothing about you or your data, only what any download sends (such as your IP address), under [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
 - Nothing is sent anywhere else.
 - Links you open from the app (for example a time entry in Notion) open in your browser or the Notion app, under Notion's privacy policy.
 

@@ -13,7 +13,7 @@ No environment variables, database or backend are needed.
 ## Option A: install a release
 
 1. Open the [latest release](https://github.com/wimvdon/time-tracker-for-notion/releases/latest).
-2. **Windows:** download the `.exe` and run it. It's a one-click per-user NSIS installer. SmartScreen warns because the installer isn't code-signed; choose **More info › Run anyway**.
+2. **Windows:** download the `.exe` and run it. It's a one-click per-user NSIS installer. SmartScreen warns because the installer isn't code-signed; choose **More info › Run anyway**. After that the app updates itself: when a new release is downloaded it shows **Version x is ready to install** with **Restart**, and otherwise installs it the next time the app quits. Versions up to 1.10.7 can't update themselves yet: install the next release by hand once.
 3. **Android:** download the `.apk` on the phone and open it from the **Files** app. Allow installing from that source when asked.
 4. Continue with [usage.md](usage.md).
 
@@ -98,9 +98,9 @@ Use `gradlew.bat` on Windows. Android Studio writes `local.properties` with the 
 
 - **Version:** taken from the tag, or bumped from the latest tag (`patch`, `minor`, `major`). `none` builds without publishing. The Android version code is `major × 10000 + minor × 100 + patch`.
 - **Refuses to publish** from outside `main`, when the tag or release already exists, when the version isn't higher than the previous release, or with no commits since it.
-- **Windows job:** `npm ci`, sets the package version, lint, `npm test`, builds the installer (`dist`, or `dist:dev` for a build-only run), then installs, starts and uninstalls it with `windows/scripts/smoke-test-installer.ps1`.
+- **Windows job:** `npm ci`, sets the package version, lint, `npm test`, builds the installer (`dist`, or `dist:dev` for a build-only run), then installs, starts and uninstalls it with `windows/scripts/smoke-test-installer.ps1`. A release also keeps `latest.yml` and the `.blockmap` for the update check.
 - **Android job:** decodes the keystore secret (`android/scripts/decode_keystore.py`), checks the keystore password, alias and key password (`VerifySigningKey.java`) before building, writes `android/keystore.properties`, runs the unit tests and lint, and builds with `-PappVersionName` and `-PappVersionCode`. It builds a debug APK when the secrets are missing and nothing is published.
-- **Publish job:** the only job with write access. Creates the tag and the GitHub Release with `gh release create`, attaching `Time Tracker Setup x.y.z.exe`, `TimeTracker-x.y.z.apk` and `TimeTracker-x.y.z-mapping.txt` (R8's map, to read crash stack traces from the release build).
+- **Publish job:** the only job with write access. Creates the tag and the GitHub Release with `gh release create`, attaching `TimeTracker-Setup-x.y.z.exe` with `latest.yml` and its `.blockmap` (what installed Windows apps read to update themselves), `TimeTracker-x.y.z.apk` and `TimeTracker-x.y.z-mapping.txt` (R8's map, to read crash stack traces from the release build).
 - **Version maths** (next version, version code, "is newer") is in `android/scripts/release_version.py`, unit tested, for both apps.
 
 Repository secrets for signing:

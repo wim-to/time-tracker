@@ -11,6 +11,7 @@ const { createSettingsSync, isSyncPayload } = require('./settingsSync.cjs');
 const { createTimerPush, timerChange } = require('./timerPush.cjs');
 const { APP_ORIGIN, APP_SCHEME, resolveBundlePath } = require('./bundlePath.cjs');
 const { resolveDataFolder } = require('./dataFolder.cjs');
+const { updatesEnabled, createUpdater } = require('./updater.cjs');
 
 // Before anything reads or writes the settings folder: carry over the folder from when the
 // app was called "Time Tracker for Notion" (dataFolder.cjs).
@@ -499,6 +500,27 @@ on('settings:changed', () => {
   if (tray) rebuildTrayMenu();
 });
 
+// ---- Automatic updates (GitHub Releases, only the installed real app) ----
+
+let updater = null;
+function startUpdates() {
+  if (!updatesEnabled({ isPackaged: app.isPackaged, name: app.getName(), platform: process.platform })) return;
+  // Loaded only here, so the Dev build and `npm run dev` never touch it.
+  const { autoUpdater } = require('electron-updater');
+  updater = createUpdater({
+    autoUpdater,
+    send: (version) => mainWindow?.webContents.send('update:ready', version),
+    log: (message) => console.warn(message),
+  });
+  updater.start();
+}
+handle('update:ready', () => (updater ? updater.ready() : null));
+handle('update:install', () => {
+  if (!updater || !updater.ready()) return false;
+  isQuitting = true;
+  return updater.install();
+});
+
 // ---- App lifecycle ----
 
 const gotLock = app.requestSingleInstanceLock();
@@ -538,6 +560,7 @@ if (!gotLock) {
 
     createWindow();
     createTray();
+    startUpdates();
 
     nativeTheme.on('updated', () => {
       if (mainWindow && !useMica) mainWindow.setBackgroundColor(fallbackBackground());

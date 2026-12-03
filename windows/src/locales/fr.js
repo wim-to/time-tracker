@@ -122,6 +122,8 @@ export default {
   titleRefreshTimers: 'Actualiser les minuteurs en cours',
   titleStartNewTimer: 'Démarrer un nouveau minuteur',
   titleDismiss: 'Fermer',
+  updateReady: 'La version {version} est prête à être installée.',
+  btnRestartToUpdate: 'Redémarrer',
 
   // Back button
   btnBack: '←',

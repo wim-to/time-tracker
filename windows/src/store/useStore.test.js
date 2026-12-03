@@ -165,3 +165,22 @@ test('recent entries say they could not load only when a query failed and nothin
   await useStore.getState().loadRecentEntries();
   assert.equal(useStore.getState().recentEntriesFailed, false);
 });
+
+test('a downloaded update shows one lasting message with a restart button', async () => {
+  const { useStore } = await import('./useStore.js');
+  const api = globalThis.window.notionAPI;
+  let installs = 0;
+  api.installUpdate = async () => { installs += 1; return true; };
+  useStore.setState({ toasts: [] });
+
+  useStore.getState().showUpdateReady('1.11.0');
+  useStore.getState().showUpdateReady('1.11.0');
+  useStore.getState().showUpdateReady(null);
+  const toasts = useStore.getState().toasts;
+  assert.equal(toasts.length, 1);
+  assert.equal(toasts[0].sticky, true);
+  assert.match(toasts[0].message, /1\.11\.0/);
+
+  toasts[0].action.run();
+  assert.equal(installs, 1);
+});

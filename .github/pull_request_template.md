@@ -10,7 +10,7 @@
 
 ### On the PC
 
-<!-- Install the Dev installer: Checks → CI → Artifacts → "Time Tracker Dev Setup <version>.exe"
+<!-- Install the Dev installer: Checks → CI → Artifacts → "TimeTracker-Dev-Setup-<version>.exe"
      (SmartScreen: More info → Run anyway). It installs as "Time Tracker Dev" next to the real app. -->
 
 1. Open **Time Tracker Dev** from the Start menu.
