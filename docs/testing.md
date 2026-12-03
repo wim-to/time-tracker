@@ -109,6 +109,49 @@ Android: tests in `SyncDecisionTest` (same sync rule as Windows, reading the ser
 
 Worker (`worker/`): `src/index.test.js`, `src/sync.test.js` and `src/push.test.js` run with `node --test` in the "Worker" CI job: start refuses bad parameters, callback goes only to the app that started (local port on Windows, the matching app link on Android) and refuses forged or expired states, the code is only swapped with the right verifier, refresh passes `invalid_grant` on, pages follow the browser language; settings are kept per Notion workspace and user, an older push is refused with the stored copy, delete works, expired tokens get 401 and API keys 403, bad and oversized payloads are refused, Notion is asked once per token. Timer notifications (`push.test.js`): a timer reaches only the phones of that Notion user, at high priority for both a start and a stop; phones are kept once, at most 10, removed on unregister, when Firebase reports them gone, and with the synced settings; the Google access token is reused; without the Firebase key nothing is sent; bad input and missing sign-ins are refused; the JWT is checked against the key.
 
+## Screenshot run (Windows)
+
+The unit tests don't show how the Windows app looks. For that, `.github/workflows/screenshots.yml`
+("Screenshots") starts the real app on a Windows machine, walks through it and saves a picture of
+every step. It runs **only when started**: Actions → Screenshots → Run workflow on a branch, or a
+Claude Code session starts it when a UI change needs to be seen (see `CLAUDE.md`). It does not run
+on pull requests and is not a required check. A run takes a few minutes. It builds the app
+(`npm run build`) and runs `windows/scripts/screenshots.mjs`.
+
+It covers what is on screen **without signing in** (a fresh settings folder, signed out):
+
+- the first start (signed out, the app opens Settings: the Notion sign-in, Sync, Workspaces with
+  "+ Add workspace" switched off) and Back to the set-up screen "Connect to Notion";
+- two check boxes that flip ("Keep window on top", "Show Open in Notion link");
+- dark and light appearance and English and Dutch, each shown on Settings and on the set-up screen.
+
+The window is a fixed 340 x 620 widget, so there is no narrow or wide variant. **Not covered:**
+everything that needs a Notion sign-in: the timer, workspaces and their settings, recent entries,
+presets. The sign-in button is never pressed (it opens the browser). The Windows app has no demo
+mode, so a possible later step is a build with made-up data for these screens.
+
+Each step is checked (the expected text is on screen) and gets a screenshot, also when it fails.
+Results: the job summary, the `screenshots` artifact, and the branch `screenshots/<branch>`
+(`README.md` with a table of every step, pictures in `shots/`, `app.log`), which can be read on
+GitHub without downloading anything. These branches are overwritten on every run; delete old ones
+whenever you like.
+
+**How it works.** No new dependency: the script starts Electron with Chromium's
+`--remote-debugging-port` and drives the page over the Chrome DevTools Protocol, with Node's
+built-in `fetch` and `WebSocket` (Node 22 or newer). It finds buttons by their visible text or
+aria-label, so a step like `click('Open settings')` reads like what a person does. The pictures show
+the page inside the window, not the Windows title bar. The logic that needs no window (finding the
+app's page, matching labels, the report table, where the settings folder is) is in
+`screenshots-lib.mjs` and unit tested in `screenshots-lib.test.mjs`. Add a step to the walk for
+every fix a person can see.
+
+To run it yourself: `cd windows && npm ci && npm run screenshots`; on Linux without a screen
+`xvfb-run -a -s "-screen 0 1280x1024x24" npm run screenshots` (the settings go to a temporary
+folder there). The results are in `windows/screenshots-out/`. On Windows and macOS the app uses its
+normal settings folder, so the script refuses to run on a PC that already has one, unless `CI` is
+set. It doesn't test the installed app: the installer smoke test does that, and its security
+switches (the Electron fuses) block the debugging port by design.
+
 ## Strategy
 
 - **Pure logic lives in `src/lib/` and gets unit tests.** Rounding, formatting and value conversion are where silent data errors would end up in the user's Notion database. They are kept free of I/O so `node --test` can cover them.

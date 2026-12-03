@@ -27,6 +27,25 @@ The status bar and lock screen icon (`ic_notification.xml`) drew the dial edge t
 slightly flattened on the lock screen. The dial is now 20dp wide with 2dp padding on every side,
 the live area Material uses for status bar icons. Shape and cut-out hand are unchanged.
 
+## 2026-12-03: Screenshot run for the Windows app, started by hand
+
+Wim chose the same for the Windows apps as for the Android emulator tests: a run that only starts
+by hand (Actions → Screenshots → Run workflow, or a session starts it), never on every pull
+request. `.github/workflows/screenshots.yml` starts the real app on a Windows machine, walks
+through the screens that need no sign-in and saves a screenshot of every step to a branch
+`screenshots/<branch>` (a README table plus pictures) and as an artifact. No new dependency, as
+the rules require: this app has no Playwright, so it is started with Chromium's
+`--remote-debugging-port` and driven over the Chrome DevTools Protocol with Node's built-in
+`fetch` and `WebSocket` (`windows/scripts/screenshots.mjs`, the testable logic in
+`screenshots-lib.mjs`). The debugging port works because the Electron fuses only apply to the
+packaged app and the run starts the app unpackaged; no security setting was changed, and the
+installed app is still checked by the installer smoke test. The walk covers the signed-out screens
+(Settings, the set-up screen) in light and dark and in English and Dutch; everything behind the
+Notion sign-in is out of scope until there is a demo build. Rejected: adding Playwright (a new
+dependency that needs approval, for what a few DevTools calls do), a demo mode in the Windows app
+(more code in the shipped app), running it on every pull request (a Windows machine is the slow
+and costly part of CI) and visual-comparison services (accounts, keys, network access).
+
 ## 2026-11-22: Icons: same padding in every app, white background, white details; colour scheme follows the icon
 
 Part of the owner's icon roll-out to all apps. Time Tracker goes back to its previous icon (the

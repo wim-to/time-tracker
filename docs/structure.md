@@ -11,6 +11,7 @@ time-tracker-for-notion/
 │       ├── ci.yml                    Windows checks, Windows installer smoke test, Android checks
 │       ├── emulator.yml              Android emulator tests, started by hand (Actions → Emulator tests)
 │       └── release.yml               Version → Windows installer + Android APK → GitHub Release
+│       (screenshots.yml: the Windows app on Windows, a picture of every step; started by hand)
 ├── .gitignore                        Build outputs, release/, keystores, .env
 ├── CLAUDE.md                         Rules for Claude Code sessions
 ├── DESIGN.md                         Design language shared with the sibling apps
@@ -32,6 +33,8 @@ time-tracker-for-notion/
 │   ├── electron-builder.dev.cjs      Dev installer: same build, installs as "Time Tracker Dev"
 │   ├── eslint.config.js              Lint rules (the UI may not import Node.js/Electron)
 │   ├── scripts/smoke-test-installer.ps1  CI: install, start and uninstall the installer on Windows
+│   ├── scripts/screenshots.mjs       Screenshot run: starts the app and walks through it over the DevTools Protocol (testing.md)
+│   ├── scripts/screenshots-lib.mjs   Its testable parts (find the page, match labels, the report table), with screenshots-lib.test.mjs
 │   ├── electron/
 │   │   ├── main.cjs                  Window, tray, IPC handlers (sender-checked), app:// protocol, lifecycle
 │   │   ├── notionAuth.cjs            "Sign in with Notion" (browser + local callback) and token renewal, unit tested
