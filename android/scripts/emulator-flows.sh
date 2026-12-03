@@ -45,9 +45,12 @@ shot() {
 
 # tap LABEL [--contains]: taps the item with this text or description; false when it isn't there.
 tap() {
-  dump
-  local at
-  at=$($UI find "$OUT/ui.xml" "$@") || return 1
+  # Tries for up to 5 s: a menu or dialog that was just opened may still be animating in.
+  local at start=$SECONDS
+  until dump; at=$($UI find "$OUT/ui.xml" "$@"); do
+    [ $((SECONDS - start)) -ge 5 ] && return 1
+    sleep 0.5
+  done
   adb shell input tap $at
   sleep 1.5
 }
