@@ -221,7 +221,7 @@ check_tap open "Open settings"
 scroll_to language-section "Language"
 check_tap open-dropdown "System" --last
 check_tap pick-dutch "Nederlands"
-check_text settings-in-dutch "Synchronisatie" 10
+check_text settings-in-dutch "Datumnotatie" 10
 check_tap back "Terug"
 check_text setup-in-dutch "Verbind met Notion" 10
 check_text setup-button-in-dutch "Naar instellingen"
@@ -229,7 +229,7 @@ check_tap open "Naar instellingen"
 scroll_to language-section "Taal"
 check_tap open-dropdown "Nederlands" --last
 check_tap pick-english "English"
-check_text settings-in-english "Sync settings between my devices" 10
+check_text settings-in-english "Date format" 10
 check_tap back "Back"
 check_text setup-in-english "Connect to Notion" 10
 
