@@ -7,7 +7,7 @@
   packaged app with all its security switches ("fuses") turned on.
 
 .EXAMPLE
-  ./scripts/smoke-test-installer.ps1 -Installer '../release/Time Tracker Dev Setup 1.0.0.exe' `
+  ./scripts/smoke-test-installer.ps1 -Installer '../release/TimeTracker-Dev-Setup-1.0.0.exe' `
     -ProductName 'Time Tracker Dev' -WindowTitle 'Time Tracker'
 #>
 param(

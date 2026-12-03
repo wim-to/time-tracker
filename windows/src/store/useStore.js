@@ -188,6 +188,19 @@ export const useStore = create((set, get) => ({
   dismissToast: (id) =>
     set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
 
+  /** A new version is downloaded: offer to restart now (otherwise it installs when the app quits). */
+  showUpdateReady: (version) => {
+    if (typeof version !== 'string' || !version) return;
+    if (get().toasts.some((toast) => toast.updateVersion === version)) return;
+    get().addToast({
+      type: 'success',
+      sticky: true,
+      updateVersion: version,
+      message: t('updateReady').replace('{version}', version),
+      action: { label: t('btnRestartToUpdate'), run: () => api.installUpdate() },
+    });
+  },
+
   // ---- Init / settings ----
 
   init: async () => {

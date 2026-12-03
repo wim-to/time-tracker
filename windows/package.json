@@ -21,7 +21,8 @@
     "dist:dir": "npm run build && electron-builder --win --dir"
   },
   "dependencies": {
-    "electron-store": "^8.2.0"
+    "electron-store": "^8.2.0",
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -63,7 +64,8 @@
       "guid": "d912b892-eaac-5f68-a366-61f0aee8954e",
       "oneClick": true,
       "perMachine": false,
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "TimeTracker-Setup-${version}.${ext}"
     },
     "electronFuses": {
       "runAsNode": false,
@@ -73,7 +75,14 @@
       "enableEmbeddedAsarIntegrityValidation": true,
       "onlyLoadAppFromAsar": true,
       "grantFileProtocolExtraPrivileges": false
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "wimvdon",
+        "repo": "time-tracker"
+      }
+    ]
   },
   "engines": {
     "node": ">=24"

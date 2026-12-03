@@ -122,6 +122,8 @@ export default {
   titleRefreshTimers: 'Lopende timers vernieuwen',
   titleStartNewTimer: 'Nieuwe timer starten',
   titleDismiss: 'Sluiten',
+  updateReady: 'Versie {version} is klaar om te installeren.',
+  btnRestartToUpdate: 'Herstarten',
 
   // Back button
   btnBack: '←',

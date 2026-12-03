@@ -110,7 +110,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # "<product> Setup <version>.exe" (not the temporary *.__uninstaller.exe).
+          # "TimeTracker-Dev-Setup-<version>.exe" (not the temporary *.__uninstaller.exe).
           name=""
           for file in ../release/*Setup*.exe; do
             case "$file" in *__uninstaller*) ;; *) [ -e "$file" ] && name="$(basename "$file")" && break ;; esac

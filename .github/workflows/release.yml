@@ -194,6 +194,19 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      # What installed apps read to update themselves (electron-updater): latest.yml names the
+      # newest installer and its checksum, the .blockmap lets them download only what changed.
+      - name: Upload the update files
+        if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-update
+          path: |
+            release/latest.yml
+            release/*.blockmap
+          retention-days: 30
+          if-no-files-found: error
+
   android:
     name: Android APK
     needs: plan

@@ -122,6 +122,8 @@ export default {
   titleRefreshTimers: 'Laufende Timer aktualisieren',
   titleStartNewTimer: 'Neuen Timer starten',
   titleDismiss: 'Schließen',
+  updateReady: 'Version {version} ist bereit zur Installation.',
+  btnRestartToUpdate: 'Neu starten',
 
   // Back button
   btnBack: '←',

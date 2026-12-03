@@ -1,5 +1,20 @@
 # Technical decisions
 
+## 2026-12-03: The Windows app updates itself from the GitHub releases
+
+The owner asked that every Windows app update itself the way Planner does. The installed Windows
+app now uses **electron-updater** (part of electron-builder, which the app already uses; widely
+used and maintained), the same module and settings as Planner (`electron/updater.cjs`). It reads
+the public releases of `wimvdon/time-tracker` on github.com and downloads the installer from
+GitHub's release storage. It checks 30 seconds after start and every 6 hours, downloads in the
+background, shows "Version x is ready to install" with **Restart**, and otherwise installs when
+the app quits. The Dev build and `npm run dev` never check. The release now attaches `latest.yml`
+and the `.blockmap`, and the installer is named `TimeTracker-Setup-x.y.z.exe` without spaces,
+because GitHub renames assets with spaces and `latest.yml` would point to a file that is not
+there. Versions up to 1.10.7 have no updater: the first release with it is installed by hand
+once, after that it updates itself. Android still updates by installing the new APK. Rejected:
+only a "new version available" link (still a manual download and install every time).
+
 ## 2026-12-03: Android emulator tests, started by hand when a change needs them
 
 Some bugs only show on a device (a gesture, a screen that loses its state when the phone turns),

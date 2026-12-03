@@ -19,6 +19,14 @@ export default function App() {
     });
   }, []);
 
+  // A new version is downloaded in the background (installed app only)
+  useEffect(() => {
+    const api = window.notionAPI;
+    const show = (version) => useStore.getState().showUpdateReady(version);
+    api.updateReady().then((version) => version && show(version)).catch(() => {});
+    return api.onUpdateReady(show);
+  }, []);
+
   return (
     <div className="h-full flex flex-col">
       {view === 'settings' ? <Settings /> : <Timer />}

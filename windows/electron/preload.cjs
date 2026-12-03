@@ -48,6 +48,13 @@ contextBridge.exposeInMainWorld('notionAPI', {
   },
   setTimerRunning: (running, color) => ipcRenderer.send('timer:state', { running, color: color || null }),
   notifySettingsChanged: () => ipcRenderer.send('settings:changed'),
+  updateReady: () => ipcRenderer.invoke('update:ready'),
+  onUpdateReady: (callback) => {
+    const listener = (_event, version) => callback(version);
+    ipcRenderer.on('update:ready', listener);
+    return () => ipcRenderer.removeListener('update:ready', listener);
+  },
+  installUpdate: () => ipcRenderer.invoke('update:install'),
   onTrayStopTimer: (callback) => {
     const listener = () => callback();
     ipcRenderer.on('tray:stop-timer', listener);
