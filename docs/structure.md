@@ -9,6 +9,7 @@ time-tracker-for-notion/
 │   ├── pull_request_template.md      Plain-language PR description, PC and phone test steps, checklist
 │   └── workflows/
 │       ├── ci.yml                    Windows checks, Windows installer smoke test, Android checks
+│       ├── emulator.yml              Android emulator tests, started by hand (Actions → Emulator tests)
 │       └── release.yml               Version → Windows installer + Android APK → GitHub Release
 │       (screenshots.yml: the Windows app on Windows, a picture of every step; started by hand)
 ├── .gitignore                        Build outputs, release/, keystores, .env
@@ -75,7 +76,9 @@ time-tracker-for-notion/
     │   ├── release_version.py        Tag parsing, next version, versionCode, "is newer" (also used for the Windows version)
     │   ├── decode_keystore.py        Decodes the keystore secret tolerantly, explains failures
     │   ├── VerifySigningKey.java     Checks the key password before the build
-    │   └── tests/                    unittest suites for both Python scripts
+    │   ├── emulator-flows.sh         Emulator tests: taps through the debug APK on an emulator (docs/testing.md)
+    │   ├── emulator_ui.py            Reads the screen for those tests (uiautomator dump)
+    │   └── tests/                    unittest suites for the Python scripts
     └── app/
         ├── build.gradle.kts          App ID, versioning, signing, lint, dependencies, printApkBaseName
         ├── google-services.json      The Firebase project (timer notifications), for both the real and the Dev app; not a secret

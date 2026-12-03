@@ -52,7 +52,7 @@ npm run dev
 | Storage | electron-store (Notion sign-in encrypted with Windows DPAPI) | DataStore + EncryptedSharedPreferences |
 | HTTP | Node `fetch` in the main process | OkHttp + kotlinx.serialization |
 | Build | Vite 6, electron-builder (NSIS), Node.js 24 (`windows/.nvmrc`) | Gradle 9.8, AGP 9.4, R8 |
-| Tests | `node:test`, ESLint, installer smoke test on Windows | JUnit 4 unit tests, Android lint |
+| Tests | `node:test`, ESLint, installer smoke test on Windows | JUnit 4 unit tests, Android lint, emulator tests (started by hand) |
 
 Shared:
 - **External service:** Notion REST API (`2022-06-28`).
@@ -88,7 +88,7 @@ time-tracker-for-notion/
 │   └── scripts/                    Icon generator (also writes Android launcher icons)
 └── android/                        Kotlin + Compose phone app
     ├── app/src/main/kotlin/…/      data (api, models, repository), service, ui, viewmodel
-    └── scripts/                    Release helpers (versioning, keystore secret) with tests
+    └── scripts/                    Release helpers (versioning, keystore secret) and the emulator tests, with tests
 ```
 
 Full tree: [docs/structure.md](docs/structure.md).

@@ -23,10 +23,63 @@ Android, inside `android/`:
 ```bash
 ./gradlew testDebugUnitTest                      # JVM unit tests
 ./gradlew lintDebug                              # Android lint; errors fail the build (no baseline)
-python3 -m unittest discover -s scripts/tests    # release scripts (version maths, keystore secret)
+python3 -m unittest discover -s scripts/tests    # scripts (version maths, keystore secret, the emulator tests' screen reader)
 ```
 
+Android emulator tests (by hand only, see below): the debug APK on a real Android emulator, run with `bash scripts/emulator-flows.sh` from `android/`.
+
 The unit tests cover the sync payload: round trips, the shapes the Windows app writes, rejecting invalid payloads, and the JSON helpers. CI runs the script tests, unit tests and lint, then builds the debug and release APKs, so compile and R8 errors fail the check too; the release workflow runs the unit tests and lint again before the signed build. Test and lint reports are attached to every CI run (`android-reports`).
+
+## Android emulator tests
+
+Unit tests run on the JVM; some bugs only show on a real phone (a gesture on a slow frame, a
+screen that loses its state when the phone turns). For those, `.github/workflows/emulator.yml`
+("Emulator tests") starts an Android 14 emulator (Pixel 6). It runs **only when started**:
+Actions → Emulator tests → Run workflow on a branch, or a Claude Code session starts it when a
+change needs a device (see `CLAUDE.md`). A run takes 10 to 15 minutes. It builds the debug APK,
+installs it and runs `android/scripts/emulator-flows.sh`, which taps through the app with `adb` and
+checks what is on screen with `uiautomator` (`android/scripts/emulator_ui.py`, tested in
+`android/scripts/tests/`). The emulator has no Notion account, so it checks what a person who is
+not signed in can do:
+
+- **start**: the app opens on the "Connect to Notion" setup screen with its explanation and the
+  "Open settings" button;
+- **settings**: Open settings shows the Notion sign-in and the sync switch, and keeps the screen
+  when the phone turns to landscape and back; the workspaces section is reachable by scrolling;
+  Add workspace opens the form, a typed name shows, and closing asks about unsaved changes
+  before Discard returns to Settings;
+- **theme**: the theme choice (Dark, then System) works, and the phone's own dark mode;
+- **dutch**: choosing Nederlands in Settings translates the app at once (Settings and the setup
+  screen), and English brings it back;
+- **large-text**: with the largest font size the way into Settings still works;
+- no crash or freeze in the log, and the app still runs at the end.
+
+Every step keeps a screenshot (and what uiautomator saw), and the Settings flow a video. Results:
+the job summary, the `emulator-results` artifact, and the branch `emulator-results/<branch>`
+(README.md with every check, `shots/`, `video/`, `logcat.txt`), which can be read on GitHub
+without downloading anything. These branches are overwritten on every run; delete old ones
+whenever you like.
+
+**Not covered:** everything behind the Notion sign-in (the timer and its notification, recent
+entries, presets, saving a workspace, sync), the sign-in in the browser, launcher shortcuts, and
+the Windows app. A possible later step is a debug-only demo mode with made-up data, so the
+emulator can see a signed-in app without a Notion account.
+
+Add a flow under "App flows" in `android/scripts/emulator-flows.sh` for every fix a person can
+see. The helpers above it (`check_tap`, `check_text`, `pref` for a DataStore value, `rotate`,
+`rec_start`/`rec_stop`) work for every app; `scroll_to` is this app's own, for the lazy Settings
+list.
+
+To run them yourself, start an emulator (Android Studio → Device Manager), then from `android/`:
+
+```sh
+./gradlew assembleDebug
+bash scripts/emulator-flows.sh
+```
+
+The emulator on GitHub's runners is slow and sometimes stalls. When a check fails, look at its
+screenshot first: a screen that was still loading is a timing problem in the script (give
+`check_text` more seconds), not a bug in the app.
 
 ## What is covered
 
@@ -111,7 +164,7 @@ No coverage tool is configured.
 
 ## Manual checks
 
-For each pull request (before or after it is merged: merging only waits for green CI), install the Dev installer and/or the debug APK from the CI run (both install next to the real apps, as *Time Tracker Dev* and *Time Tracker Dev*) and follow the steps in the pull request. Before a release, also check:
+For each pull request (before or after it is merged: merging only waits for green CI), install the Dev installer and/or the debug APK from the CI run (both install next to the real apps, as *Time Tracker Dev* and *Time Tracker Dev*) and follow the steps in the pull request. The Android emulator tests' screenshots already show dark mode, rotation, Dutch and the largest text on an emulator; these checks are about how it looks on your own devices. Before a release, also check:
 
 - [ ] Start and stop a timer on each platform; the Notion row gets its start, end and status.
 - [ ] Dark mode on and off: text stays readable.
