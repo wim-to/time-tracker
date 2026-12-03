@@ -10,8 +10,6 @@ name: Emulator tests
 
 on:
   workflow_dispatch:
-  # TEMPORARY, removed before merge: lets this pull request check the new flows once.
-  pull_request:
 
 concurrency:
   group: emulator-${{ github.ref }}
