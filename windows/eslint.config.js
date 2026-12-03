@@ -3,12 +3,17 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 
 export default [
-  { ignores: ['dist/', 'release/', 'node_modules/'] },
+  { ignores: ['dist/', 'release/', 'node_modules/', 'screenshots-out/'] },
   js.configs.recommended,
   {
     // The Electron main process, preload and build scripts: Node.js, CommonJS.
     files: ['electron/**/*.cjs', 'scripts/**/*.cjs', '*.cjs'],
     languageOptions: { sourceType: 'commonjs', globals: globals.node },
+  },
+  {
+    // The screenshot run (scripts/screenshots*.mjs): Node.js, ES modules.
+    files: ['scripts/**/*.mjs'],
+    languageOptions: { sourceType: 'module', globals: globals.node },
   },
   {
     // The UI: browser code, no Node.js.
@@ -32,7 +37,7 @@ export default [
   },
   {
     // Tests run in Node.js (node --test) and may use its modules.
-    files: ['**/*.test.{js,cjs}'],
+    files: ['**/*.test.{js,cjs,mjs}'],
     languageOptions: { globals: globals.node },
     rules: { 'no-restricted-imports': 'off' },
   },
