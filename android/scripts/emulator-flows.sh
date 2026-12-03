@@ -32,7 +32,8 @@ result() {
 }
 
 dump() {
-  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  # --windows also reads pop-ups such as an open drop-down menu, which live in a window of their own.
+  adb shell uiautomator dump --windows /sdcard/ui.xml > /dev/null 2>&1
   adb pull /sdcard/ui.xml "$OUT/ui.xml" > /dev/null 2>&1
 }
 
