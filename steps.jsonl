@@ -1,0 +1,11 @@
+{"status":"OK","flow":"English, light","step":"First start: Settings","detail":"Signed out, the app opens Settings: the Notion sign-in, Sync and Workspaces","shot":"01-english-light-first-start-settings.png"}
+{"status":"OK","flow":"English, light","step":"Add workspace needs a sign-in","detail":"The button \"+ Add workspace\" is there but switched off","shot":"02-english-light-add-workspace-needs-a-sign-in.png"}
+{"status":"OK","flow":"English, light","step":"Window options","detail":"A check box flips: \"Keep window on top\"","shot":"03-english-light-window-options.png"}
+{"status":"OK","flow":"English, light","step":"Notion entry actions","detail":"The check box \"Show Open in Notion link\" flips","shot":"04-english-light-notion-entry-actions.png"}
+{"status":"OK","flow":"English, light","step":"Appearance and language","detail":"Appearance, Language, Date format and Time format at the bottom","shot":"05-english-light-appearance-and-language.png"}
+{"status":"OK","flow":"English, dark","step":"Dark appearance","detail":"The whole app turns dark","shot":"06-english-dark-dark-appearance.png"}
+{"status":"OK","flow":"English, dark","step":"Set-up screen in dark","detail":"Back from Settings shows \"Connect to Notion\", readable in dark","shot":"07-english-dark-set-up-screen-in-dark.png"}
+{"status":"OK","flow":"Dutch, dark","step":"Switch the language to Dutch","detail":"The settings are now in Dutch","shot":"08-dutch-dark-switch-the-language-to-dutch.png"}
+{"status":"OK","flow":"Dutch, dark","step":"Set-up screen","detail":"Shows \"Verbind met Notion\"","shot":"09-dutch-dark-set-up-screen.png"}
+{"status":"OK","flow":"Dutch, light","step":"Light appearance","detail":"The whole app turns light","shot":"10-dutch-light-light-appearance.png"}
+{"status":"OK","flow":"Dutch, light","step":"Set-up screen","detail":"Shows \"Verbind met Notion\" in light","shot":"11-dutch-light-set-up-screen.png"}
