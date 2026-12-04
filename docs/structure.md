@@ -14,7 +14,6 @@ time-tracker-for-notion/
 │       (screenshots.yml: the Windows app on Windows, a picture of every step; started by hand)
 ├── .gitignore                        Build outputs, release/, keystores, .env
 ├── CLAUDE.md                         Rules for Claude Code sessions
-├── DESIGN.md                         Design language shared with the sibling apps
 ├── LICENSE                           Copyright notice: all rights reserved, no open-source licence
 ├── PRIVACY.md                        Privacy policy (both apps)
 ├── README.md

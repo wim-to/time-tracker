@@ -8,7 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-// Shared design kit: this file is identical in every app apart from the package (see DESIGN.md).
+// Design kit for this app.
 
 /** The widest a list, a form or settings get: lines of text stay easy to read on wide windows. */
 val ReadableWidth: Dp = 640.dp

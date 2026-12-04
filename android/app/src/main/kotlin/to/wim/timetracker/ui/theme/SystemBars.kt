@@ -11,7 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
-// Shared design kit: this file is identical in every app apart from the package (see DESIGN.md).
+// Design kit for this app.
 
 /**
  * enableEdgeToEdge() picks the system bar icon colours from the system's dark mode; follow the

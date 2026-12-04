@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
  * failed, or something has to be set up first. An icon in a tinted circle, a title, an optional
  * explanation and up to two buttons ([actions]: a filled one for the next step, an outlined or
  * text one for an alternative). Centred and scrollable, so pull-to-refresh works on an empty
- * screen too. See DESIGN.md, "Empty and setup states".
+ * screen too.
  */
 @Composable
 fun EmptyState(

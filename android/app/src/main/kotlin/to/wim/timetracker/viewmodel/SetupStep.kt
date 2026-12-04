@@ -2,8 +2,8 @@ package to.wim.timetracker.viewmodel
 
 /**
  * What still has to be set up before the timer can be used. The timer screen shows a
- * full-screen "setup needed" state for it instead of the timer (DESIGN.md, "Empty and setup
- * states"), with a button to Settings. Same rule as Windows (`src/lib/setupStep.js`).
+ * full-screen "setup needed" state for it instead of the timer (Material 3
+ * empty and setup states), with a button to Settings. Same rule as Windows (`src/lib/setupStep.js`).
  */
 enum class SetupStep {
     /** Not signed in to Notion yet: "Connect to Notion". */

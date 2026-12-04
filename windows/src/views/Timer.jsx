@@ -174,7 +174,7 @@ export default function Timer() {
     content = <div className="h-full" />;
   } else if (step) {
     // Until the API key and a workspace are set, the timer can't do anything: the whole
-    // view says what to set up instead (DESIGN.md, "Empty and setup states").
+    // view says what to set up instead (Material 3 empty and setup states).
     content = (
       <div className="flex flex-col h-full">
         <SetupNeeded step={step} onOpenSettings={() => setView('settings')} />

@@ -25,7 +25,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-// Shared design kit: this file is identical in every app apart from the package (see DESIGN.md).
+// Design kit for this app.
 
 /** Corners of a placeholder for a line of text. */
 val SkeletonLineShape: Shape = RoundedCornerShape(6.dp)

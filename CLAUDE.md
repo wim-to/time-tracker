@@ -102,11 +102,18 @@ passwords, Notion API keys or `.env` files.
 - Notable decision (new dependency, architecture choice, Windows/Android version support, …) → add
   a dated entry to `docs/decisions.md`.
 - Structure: `docs/structure.md`. Design and flow: `docs/architecture.md`. What is tested and how:
-  `docs/testing.md`. Look and feel: `DESIGN.md`.
-- `DESIGN.md`: only its "This app" section belongs to this repository. The other sections are
-  copied from the master copy in the android-app template (`wimvdon/android-app`): change a
-  shared rule there first, then copy it unchanged to every app (Watchlist, Time Tracker
-  for Notion, Snoozer, RSS Reader, Noter for Notion).
+  `docs/testing.md`. Look and feel: follow Material 3 (the `material-design-3-ui` skill) and this
+  app's own choices in `docs/design.md`.
+
+## Decisions stay in this repository
+A choice made for this app (a look, a component, a rule) applies to this app only.
+- Never copy it into the template (`wimvdon/android-app`) or another app's repository, and
+  never write it down as a rule for "all apps" or "every app", unless the owner asks for exactly
+  that in their own words.
+- When a change looks useful for other apps, say so in the pull request description and let the
+  owner decide.
+- In the template itself, change only what the owner asks for. Apps made from the template
+  later get it; existing apps don't, unless the owner asks.
 
 ## Releasing (only when the owner asks)
 
