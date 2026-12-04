@@ -1,7 +1,9 @@
 package to.wim.timetracker.viewmodel
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import to.wim.timetracker.data.models.ActiveTimer
 import java.time.OffsetDateTime
@@ -47,5 +49,14 @@ class RunningClockTest {
     @Test
     fun `an unreadable start changes nothing`() {
         assertNull(RunningClock.withNewStart(timer, "not a time"))
+    }
+
+    @Test
+    fun `a start later than now is in the future, now and earlier are not`() {
+        val now = ms("2026-11-06T10:00:00.000+01:00")
+        assertTrue(RunningClock.startsInFuture(ms("2026-11-06T10:00:01.000+01:00"), now))
+        assertTrue(RunningClock.startsInFuture(ms("2026-11-06T23:00:00.000+01:00"), now))
+        assertFalse(RunningClock.startsInFuture(now, now))
+        assertFalse(RunningClock.startsInFuture(ms("2026-11-06T08:30:00.000+01:00"), now))
     }
 }

@@ -149,6 +149,7 @@
     <string name="deleted_page_hint">Si nécessaire, restaurez la page depuis la corbeille Notion ou recréez-la manuellement.</string>
     <string name="deleted_page_confirm">Fermer</string>
     <string name="toast_update_error">Impossible de mettre à jour le minuteur</string>
+    <string name="toast_start_in_future">L\'heure de début ne peut pas être dans le futur.</string>
 
     <!-- Additional New Strings -->
     <string name="warn_already_running_title">Minuteur déjà en cours</string>

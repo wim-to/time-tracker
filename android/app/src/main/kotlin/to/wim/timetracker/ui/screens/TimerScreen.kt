@@ -93,7 +93,7 @@ fun TimerScreen(
     onExtraValueChange: (String, String) -> Unit,
     onStart: (Long?) -> Unit,
     onStop: (Long?, String?) -> Unit,
-    onUpdateStartTime: (String) -> Unit,
+    onUpdateStartTime: (String) -> Boolean,
     onNavigateToSettings: () -> Unit,
     onClearError: () -> Unit,
     onRetryStop: () -> Unit,
@@ -518,7 +518,7 @@ private fun IdleView(
 private fun RunningView(
     uiState: TimerViewModel.UiState,
     onStop: (Long?, String?) -> Unit,
-    onUpdateStartTime: (String) -> Unit,
+    onUpdateStartTime: (String) -> Boolean,
     onNavigateToSettings: () -> Unit,
     onRetryStop: () -> Unit,
     onLoadRunningTimer: (RunningTimerInfo) -> Unit,
@@ -612,8 +612,8 @@ private fun RunningView(
                 onConfirm = { hour, minute ->
                     pickerOpen = null
                     onTimePicked(hour, minute)?.let { iso ->
-                        onUpdateStartTime(iso)
-                        startTimeInput = formatHHMM(iso, is12h)
+                        // Refused (a time in the future): keep showing the start the entry still has.
+                        if (onUpdateStartTime(iso)) startTimeInput = formatHHMM(iso, is12h)
                     }
                 },
                 onDismiss = { pickerOpen = null }
@@ -1495,6 +1495,7 @@ private fun localisedMessage(raw: String): String {
         "update_failed" -> R.string.toast_update_error
         "delete_failed" -> R.string.toast_delete_error
         "running_timers_failed" -> R.string.error_running_timers_failed
+        "start_in_future" -> R.string.toast_start_in_future
         "required_fields_missing" -> R.string.toast_required_fields_missing
         "required_fields_before_stopping" -> R.string.toast_required_before_stopping
         "description_before_stopping" -> R.string.toast_description_before_stopping

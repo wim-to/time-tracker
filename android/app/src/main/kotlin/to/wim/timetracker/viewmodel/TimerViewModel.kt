@@ -48,6 +48,7 @@ object UiError {
     const val UPDATE_FAILED = "update_failed"
     const val DELETE_FAILED = "delete_failed"
     const val RUNNING_TIMERS_FAILED = "running_timers_failed"
+    const val START_IN_FUTURE = "start_in_future"
 }
 
 private fun uiError(key: String, detail: String?): String =
@@ -902,10 +903,20 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun updateStartTime(newStartISO: String) {
-        val timer = _uiState.value.activeTimer ?: return
-        val (updated, parsedMs) = RunningClock.withNewStart(timer, newStartISO) ?: return
+    /**
+     * Moves the running entry's start. False when nothing was changed: the time can't be read,
+     * or it lies in the future (a message says so), as on Windows.
+     */
+    fun updateStartTime(newStartISO: String): Boolean {
+        val timer = _uiState.value.activeTimer ?: return false
+        val (updated, parsedMs) = RunningClock.withNewStart(timer, newStartISO) ?: return false
+        if (RunningClock.startsInFuture(parsedMs, System.currentTimeMillis())) {
+            _uiState.update { it.copy(error = UiError.START_IN_FUTURE) }
+            return false
+        }
         tickStartMs = parsedMs
+        // A valid start answers the "can't be in the future" message, if it is still showing.
+        if (_uiState.value.error == UiError.START_IN_FUTURE) clearError()
         _uiState.update { it.copy(activeTimer = updated, elapsedSeconds = RunningClock.elapsedSeconds(parsedMs, System.currentTimeMillis())) }
         // The on-screen counter and the notification count from the start they were given,
         // so restart the counter and tell the notification (its Stop writes the end time).
@@ -928,6 +939,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+        return true
     }
 
     /**
