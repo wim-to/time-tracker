@@ -12,6 +12,8 @@ const { createTimerPush, timerChange } = require('./timerPush.cjs');
 const { APP_ORIGIN, APP_SCHEME, resolveBundlePath } = require('./bundlePath.cjs');
 const { resolveDataFolder } = require('./dataFolder.cjs');
 const { updatesEnabled, createUpdater } = require('./updater.cjs');
+const valid = require('./ipcValidation.cjs');
+const { presetMenuLabel } = require('./trayMenu.cjs');
 
 // Before anything reads or writes the settings folder: carry over the folder from when the
 // app was called "Time Tracker for Notion" (dataFolder.cjs).
@@ -324,7 +326,7 @@ function rebuildTrayMenu() {
     items.push({ type: 'separator' });
     for (const { workspace, preset } of presetItems.slice(0, 10)) {
       items.push({
-        label: `▶ ${preset.name}`,
+        label: presetMenuLabel(preset.name),
         click: () => {
           showWindow();
           mainWindow.webContents.send('tray:apply-preset', { workspaceId: workspace.id, preset });
@@ -375,10 +377,11 @@ function applyPresetById(presetId) {
 handle('store:get', () => notionTokens.forRenderer(store.store));
 
 handle('store:set', (_event, data) => {
+  valid.plainObject(data, 'settings');
   const previousTimer = store.get('activeTimer');
   for (const [key, value] of Object.entries(data)) {
-    if (notionTokens.PROTECTED_FIELDS.includes(key)) {
-      // Only notionTokens may write the sign-in.
+    if (!valid.isWritableSettingsKey(key, notionTokens.PROTECTED_FIELDS)) {
+      // Only notionTokens may write the sign-in, also not through "field.inner" keys.
       continue;
     } else if (value === undefined) {
       // undefined means "remove this key", used by schema migrations
@@ -408,42 +411,44 @@ handle('notion:searchDatabases', () =>
   notion.searchDatabases(notionSession)
 );
 
+// What the UI sends is checked before it is used (ipcValidation.cjs): ids end up in the
+// address of a Notion call, so they must be ids and nothing else.
 handle('notion:getDatabaseSchema', (_event, dbId) =>
-  notion.getDatabaseSchema(notionSession, dbId)
+  notion.getDatabaseSchema(notionSession, valid.notionId(dbId, 'database id'))
 );
 
 handle('notion:fetchDatabasePages', (_event, dbId) =>
-  notion.fetchDatabasePages(notionSession, dbId)
+  notion.fetchDatabasePages(notionSession, valid.notionId(dbId, 'database id'))
 );
 
 handle('notion:listUsers', () => notion.listUsers(notionSession));
 
 handle('notion:create', (_event, params) =>
-  notion.createTimeEntry(notionSession, params)
+  notion.createTimeEntry(notionSession, valid.createTimeEntryParams(params))
 );
 
 handle('notion:stop', (_event, params) =>
-  notion.stopTimeEntry(notionSession, params)
+  notion.stopTimeEntry(notionSession, valid.stopTimeEntryParams(params))
 );
 
 handle('notion:fetchRunningTimers', (_event, dbId, statusProp, statusRunning, dateProp) =>
-  notion.fetchRunningTimers(notionSession, dbId, statusProp, statusRunning, dateProp)
+  notion.fetchRunningTimers(notionSession, ...valid.statusQueryArgs(dbId, statusProp, statusRunning, dateProp))
 );
 
 handle('notion:fetchRecentEntries', (_event, dbId, statusProp, statusDone, dateProp) =>
-  notion.fetchRecentEntries(notionSession, dbId, statusProp, statusDone, dateProp)
+  notion.fetchRecentEntries(notionSession, ...valid.statusQueryArgs(dbId, statusProp, statusDone, dateProp))
 );
 
 handle('notion:deletePage', (_event, pageId) =>
-  notion.deletePage(notionSession, pageId)
+  notion.deletePage(notionSession, valid.notionId(pageId, 'page id'))
 );
 
 handle('notion:updatePage', (_event, pageId, properties) =>
-  notion.updatePageProperties(notionSession, pageId, properties)
+  notion.updatePageProperties(notionSession, valid.notionId(pageId, 'page id'), valid.plainObject(properties, 'properties'))
 );
 
 handle('notion:getPageProperties', (_event, pageId) =>
-  notion.getPageProperties(notionSession, pageId)
+  notion.getPageProperties(notionSession, valid.notionId(pageId, 'page id'))
 );
 
 // Settings sync with the sign-in server (settingsSync.cjs). The renderer decides pull or push.
@@ -461,12 +466,14 @@ handle('shell:openExternal', (_event, url) => {
 });
 
 handle('window:alwaysOnTop', (_event, value) => {
+  valid.boolean(value, 'always on top');
   store.set('alwaysOnTop', value);
   if (mainWindow) mainWindow.setAlwaysOnTop(value);
   return value;
 });
 
 handle('window:startWithWindows', (_event, value) => {
+  valid.boolean(value, 'start with Windows');
   store.set('startWithWindows', value);
   if (app.isPackaged) {
     app.setLoginItemSettings({ openAtLogin: value, args: value ? ['--hidden'] : [] });
@@ -475,14 +482,13 @@ handle('window:startWithWindows', (_event, value) => {
 });
 
 on('window:setTheme', (_event, theme) => {
-  applyNativeTheme(theme);
+  applyNativeTheme(valid.isTheme(theme) ? theme : 'auto');
   if (mainWindow && !useMica) mainWindow.setBackgroundColor(fallbackBackground());
 });
 
 // Renderer reports timer state so the tray icon/menu can reflect it
 on('timer:state', (_event, data) => {
-  timerRunning = typeof data === 'object' ? !!data.running : !!data;
-  timerColor = typeof data === 'object' ? (data.color || null) : null;
+  ({ running: timerRunning, color: timerColor } = valid.timerState(data));
   if (tray) {
     tray.setImage(trayIcon());
     rebuildTrayMenu();

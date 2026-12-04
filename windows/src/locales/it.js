@@ -15,6 +15,7 @@ export default {
   btnClear: 'Cancella',
   hintManualEnd: 'Inserire un\'ora di fine arresta il timer.',
   toastEndBeforeStart: 'L\'ora di fine deve essere successiva a quella di inizio.',
+  toastStartInFuture: 'L\'ora di inizio non può essere nel futuro.',
   warnNotSignedIn: 'Accesso a Notion non effettuato.',
   setupConnectTitle: 'Collegati a Notion',
   setupConnectBody: 'Accedi con Notion nelle Impostazioni per iniziare a registrare il tempo.',
@@ -38,12 +39,12 @@ export default {
   titleDeleteWorkspaceDisabled: 'Arresta prima il timer',
   titleMoveUp: 'Sposta su',
   titleMoveDown: 'Sposta giù',
-  btnAddWorkspace: '+ Aggiungi spazio',
+  btnAddWorkspace: 'Aggiungi spazio',
   labelAlwaysOnTop: 'Mantieni finestra in primo piano',
   labelStartWithWindows: 'Avvia con Windows',
   labelNotionActions: 'Azioni Notion',
-  labelShowNotionLink: 'Mostra il link «Apri in Notion» sui timer attivi/recenti',
-  labelShowArchiveAction: 'Mostra azione di archiviazione sui timer attivi/recenti',
+  labelShowNotionLink: 'Mostra il link «Apri in Notion»',
+  labelShowArchiveAction: 'Mostra azione di archiviazione',
 
   // Notion-page sync
   labelSync: 'Sincronizzazione',
@@ -80,7 +81,7 @@ export default {
   loadingProperties: 'Caricamento…',
   sectionExtraFields: 'Campi aggiuntivi (opzionale)',
   hintExtraFields: 'Fino a cinque campi in più, da compilare nel timer.',
-  btnAddExtraField: '+ Aggiungi campo',
+  btnAddExtraField: 'Aggiungi campo',
   titleRemoveExtraField: 'Rimuovi campo',
   placeholderSelectField: 'Seleziona campo…',
   labelRequiredField: 'Richiesto',
@@ -126,7 +127,6 @@ export default {
   btnRestartToUpdate: 'Riavvia',
 
   // Back button
-  btnBack: '←',
   titleBack: 'Indietro',
   titleSettings: 'Impostazioni',
 
@@ -149,7 +149,7 @@ export default {
 
   // Theme
   labelTheme: 'Aspetto',
-  theme_auto: 'Automatico',
+  theme_auto: 'Sistema',
   theme_light: 'Chiaro',
   theme_dark: 'Scuro',
 
@@ -200,4 +200,16 @@ export default {
   labelTimeFormat: 'Formato ora',
   opt12h: '12 ore (AM/PM)',
   opt24h: '24 ore',
+
+  // Settings hub, switches and summaries
+  hintNotionActions: 'Sui timer attivi e recenti.',
+  switchOn: 'Attivato',
+  switchOff: 'Disattivato',
+  labelThemeMode: 'Tema',
+  groupWindows: 'Windows',
+  summaryNotSignedIn: 'Accesso non effettuato',
+  summaryNotionLink: 'Link «Apri in Notion»',
+  summaryArchive: 'archiviazione',
+  summarySyncOn: 'Attivato su questo dispositivo',
+  summarySyncOff: 'Disattivato su questo dispositivo',
 };

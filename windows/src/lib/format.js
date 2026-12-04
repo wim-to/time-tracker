@@ -20,6 +20,16 @@ export function toNotionDateTime(date) {
   );
 }
 
+/**
+ * The same clock time `days` calendar days later (or earlier, when negative). Adding 24 hours
+ * instead lands an hour off on the days the clocks change.
+ */
+export function addDays(date, days) {
+  const result = new Date(date);
+  result.setDate(result.getDate() + days);
+  return result;
+}
+
 /** Every date format offered in Settings. */
 export const DATE_FORMATS = ['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD'];
 

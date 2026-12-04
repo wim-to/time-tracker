@@ -15,6 +15,7 @@ export default {
   btnClear: 'Löschen',
   hintManualEnd: 'Das Eintragen einer Endzeit stoppt den Timer.',
   toastEndBeforeStart: 'Die Endzeit muss nach der Startzeit liegen.',
+  toastStartInFuture: 'Die Startzeit darf nicht in der Zukunft liegen.',
   warnNotSignedIn: 'Nicht bei Notion angemeldet.',
   setupConnectTitle: 'Mit Notion verbinden',
   setupConnectBody: 'Melde dich in den Einstellungen mit Notion an, um Zeit zu erfassen.',
@@ -38,12 +39,12 @@ export default {
   titleDeleteWorkspaceDisabled: 'Stoppen Sie zuerst den Timer',
   titleMoveUp: 'Nach oben',
   titleMoveDown: 'Nach unten',
-  btnAddWorkspace: '+ Workspace hinzufügen',
+  btnAddWorkspace: 'Workspace hinzufügen',
   labelAlwaysOnTop: 'Fenster im Vordergrund halten',
   labelStartWithWindows: 'Mit Windows starten',
   labelNotionActions: 'Notion-Aktionen',
-  labelShowNotionLink: '„In Notion öffnen“-Link bei aktiven/letzten Timern anzeigen',
-  labelShowArchiveAction: 'Archivieren-Aktion bei aktiven/letzten Timern anzeigen',
+  labelShowNotionLink: '„In Notion öffnen“-Link anzeigen',
+  labelShowArchiveAction: 'Archivieren-Aktion anzeigen',
 
   // Notion-page sync
   labelSync: 'Synchronisierung',
@@ -80,7 +81,7 @@ export default {
   loadingProperties: 'Lade…',
   sectionExtraFields: 'Zusatzfelder (optional)',
   hintExtraFields: 'Bis zu fünf weitere Felder, die im Timer ausgefüllt werden.',
-  btnAddExtraField: '+ Feld hinzufügen',
+  btnAddExtraField: 'Feld hinzufügen',
   titleRemoveExtraField: 'Feld entfernen',
   placeholderSelectField: 'Feld auswählen…',
   labelRequiredField: 'Erforderlich',
@@ -126,7 +127,6 @@ export default {
   btnRestartToUpdate: 'Neu starten',
 
   // Back button
-  btnBack: '←',
   titleBack: 'Zurück',
   titleSettings: 'Einstellungen',
 
@@ -148,8 +148,8 @@ export default {
   btnSaveChanges: 'Speichern',
 
   // Theme
-  labelTheme: 'Erscheinungsbild',
-  theme_auto: 'Automatisch',
+  labelTheme: 'Darstellung',
+  theme_auto: 'System',
   theme_light: 'Hell',
   theme_dark: 'Dunkel',
 
@@ -200,4 +200,16 @@ export default {
   labelTimeFormat: 'Zeitformat',
   opt12h: '12-Stunden-Format (AM/PM)',
   opt24h: '24-Stunden-Format',
+
+  // Settings hub, switches and summaries
+  hintNotionActions: 'Bei aktiven und letzten Timern.',
+  switchOn: 'Ein',
+  switchOff: 'Aus',
+  labelThemeMode: 'Design',
+  groupWindows: 'Windows',
+  summaryNotSignedIn: 'Nicht angemeldet',
+  summaryNotionLink: 'Link „In Notion öffnen“',
+  summaryArchive: 'Archivieren',
+  summarySyncOn: 'Ein auf diesem Gerät',
+  summarySyncOff: 'Aus auf diesem Gerät',
 };

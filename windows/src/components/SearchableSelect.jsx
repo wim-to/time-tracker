@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { ChevronDown16Regular } from '@fluentui/react-icons';
 import { t } from '../lib/i18n.js';
+import { field } from './ui.js';
 
 /**
  * Searchable dropdown replacing plain <select>. The panel is rendered in a
@@ -23,6 +25,9 @@ import { t } from '../lib/i18n.js';
  *                                   option (or undefined); replaces label and ▾
  * @param {fn}       [renderPrefix] - Draws something before each option's label
  *                                    (a workspace's colour dot)
+ * @param {string}   [ariaLabel]   - The field's name for screen readers, when it has
+ *                                   no visible label of its own
+ * @param {boolean}  [error]       - Red border: a required value is missing
  * @param {number}   [panelMinWidth] - Minimum width of the panel, for a trigger
  *                                     narrower than its options
  */
@@ -40,6 +45,8 @@ export default function SearchableSelect({
   renderValue,
   renderPrefix,
   panelMinWidth = 0,
+  ariaLabel,
+  error = false,
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -121,6 +128,7 @@ export default function SearchableSelect({
     ? createPortal(
         <div
           style={panelStyle}
+          data-flyout
           className="fixed z-[9999] bg-flyout border border-surface-stroke rounded-lg shadow-flyout py-1 flex flex-col"
           onMouseDown={(e) => e.stopPropagation()}
         >
@@ -131,12 +139,13 @@ export default function SearchableSelect({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t('placeholderSearch')}
-              className="w-full bg-control border border-stroke rounded px-2 py-1.5 text-sm placeholder-fg3 outline-none"
+              aria-label={t('placeholderSearch')}
+              className={`${field} w-full`}
             />
           </div>
           <div className="overflow-y-auto py-1 min-h-0">
             {displayOptions.length === 0 && (
-              <div className="px-3 py-1.5 text-xs text-fg3 italic">
+              <div className="px-3 py-1.5 text-xs text-fg3">
                 {t('searchNoResults')}
               </div>
             )}
@@ -149,12 +158,12 @@ export default function SearchableSelect({
                   o.value !== '' && o.value === value
                     ? 'bg-subtle-hover font-medium text-fg1'
                     : o.value === ''
-                    ? 'text-fg3 italic'
+                    ? 'text-fg3'
                     : 'text-fg1'
                 }`}
               >
                 {renderPrefix && o.value !== '' && renderPrefix(o)}
-                {o.label}
+                <span className="min-w-0 break-words">{o.label}</span>
               </button>
             ))}
           </div>
@@ -169,21 +178,24 @@ export default function SearchableSelect({
         type="button"
         onClick={open ? closePanel : openPanel}
         disabled={disabled || loading}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel ? (selectedLabel ? `${ariaLabel}: ${selectedLabel}` : ariaLabel) : undefined}
         className={
           buttonClass ??
-          `w-full flex items-center justify-between ${triggerClass} border border-stroke rounded-md px-3 py-2 text-sm text-left disabled:opacity-50 hover:border-stroke-strong transition-colors`
+          `w-full h-8 flex items-center justify-between gap-2 ${triggerClass} border ${error ? 'border-danger' : 'border-stroke'} rounded-md pl-2.5 pr-2 text-sm text-left disabled:opacity-50 hover:bg-control-hover transition-colors`
         }
       >
         {renderValue ? (
           renderValue(options.find((o) => o.value === value))
         ) : (
           <>
-            <span className={selectedLabel ? 'text-fg1' : 'text-fg3'}>
+            <span className={`min-w-0 truncate ${selectedLabel ? 'text-fg1' : 'text-fg3'}`}>
               {loading
                 ? (placeholder || '…')
                 : (selectedLabel || placeholder || '–')}
             </span>
-            <span className="ml-2 text-fg3 text-xs shrink-0">▾</span>
+            <ChevronDown16Regular aria-hidden="true" className="w-4 h-4 shrink-0 text-fg2" />
           </>
         )}
       </button>

@@ -84,26 +84,29 @@ screenshot first: a screen that was still loading is a timing problem in the scr
 
 ## What is covered
 
-All tests are unit tests. Windows: 45 tests across 8 files:
+All tests are unit tests. Windows: 139 tests across 22 files, among them:
 
 | File | Covers |
 |---|---|
 | `src/lib/rounding.test.js` | Round to nearest 5/10/15 at, below and above the midpoint; exact boundaries; minimum duration at stop |
-| `src/lib/format.test.js` | Fallback title per date format; recognising generated titles in any format; leaving real descriptions alone |
-| `src/lib/notionValues.test.js` | Building Notion values for every writable type; empty values omitted; number parsing; reading preset values saved by the Android app |
+| `src/lib/format.test.js` | Fallback title per date format; recognising generated titles in any format; leaving real descriptions alone; a day later or earlier keeps the clock time, also when the clocks change |
+| `src/lib/notionValues.test.js` | Building Notion values for every writable type; empty values omitted; number parsing; reading preset values saved by the Android app, also for a whole form (the preset editor) |
 | `src/lib/color.test.js` | Light/dark workspace colour variants reach ~3:1 contrast; extremes (white, black, yellow) stay usable and recognisable |
 | `src/lib/presets.test.js` | Untitled presets get their description or the workspace name; workspaces without presets are untouched |
 | `src/lib/descriptionAutoSave.test.js` | A running timer's description is auto-saved only when it really changed; spaces and an emptied field don't trigger a save |
 | `src/lib/setupStep.test.js` | Which setup screen the timer shows: sign in when not signed in, add a workspace without one, nothing once both are set or while settings load |
+| `src/lib/settingsPages.test.js` | Windows Settings: which pages the hub opens, where Back leads (page to hub, hub to timer), when Escape counts as Back (not in a field, a list or a dialog), the line each card shows; every language file has the same strings, no em dash, and the shared word for the theme that follows the device |
 | `src/lib/schema.test.js` | Which configured extra fields count as missing (not in the schema, or not writable), for the warning on the timer screen (same rule as Android) |
 | `src/lib/syncDecision.test.js` | Settings sync: pull newer server settings, push unsynced local edits, fill an empty server, never push from an empty new install |
 | `electron/settingsSync.test.cjs` | Sync server calls with the Notion token; a refused push returns the newer copy; 401 renews the token once; errors; payload check for IPC |
 | `electron/timerPush.test.cjs` | Which saves of the active timer reach the phones (start, new start time or description, switching timers, stop; nothing for an unchanged save); sends with the Notion token, renews it once on 401, nothing while sync is off or signed out, in order, a network error is swallowed |
 | `src/lib/errors.test.js` | IPC noise is stripped; "not signed in" becomes a readable message; a cancelled sign-in is recognised |
-| `src/store/useStore.test.js` | `init()` is idempotent under React StrictMode (no double interval); a failed running-timer query keeps the active timer |
+| `src/store/useStore.test.js` | `init()` is idempotent under React StrictMode (no double interval); a failed running-timer query keeps the active timer; a failed schema fetch keeps the extra field values; starting reports whether it worked; the tray's Stop and "Stop and start new" save unsaved edits first and keep the timer when that fails; a preset picked while a timer runs opens the timer screen; the start time is written only when changed, never in the future, and keeps the extra fields; a setting changed during a sync push is still pushed |
 | `electron/notionTokens.test.cjs` | The sign-in is saved encrypted, plain fallback without encryption, signing out clears it, an undecryptable one reads as signed out, an old API key is deleted, the renderer never sees a token |
-| `electron/notionAuth.test.cjs` | Sign-in opens the server with a local port and swaps the code with the matching verifier; Cancel on Notion's page, cancel from the app, a refused code and the listener timeout; one refresh for several failing requests; a refused refresh signs out, a server problem keeps the sign-in |
-| `electron/notionClient.test.cjs` | A 401 renews the token once and retries; no renewal means "not signed in"; no loop on a second 401; nothing is sent without a sign-in |
+| `electron/notionAuth.test.cjs` | Sign-in opens the server with a local port and swaps the code with the matching verifier; Cancel on Notion's page, cancel from the app, a refused code and the listener timeout; one refresh for several failing requests; a refused refresh signs out, a server problem keeps the sign-in; signing out (or in again) while a refresh is under way is not undone by its answer |
+| `electron/notionClient.test.cjs` | A 401 renews the token once and retries; no renewal means "not signed in"; no loop on a second 401; nothing is sent without a sign-in; a request without an answer ends after its time limit with a clear message |
+| `electron/ipcValidation.test.cjs` | What the UI may send to the main process: Notion ids (32 hex characters, nothing else), the start/stop requests and status queries, switches and theme by type; the sign-in fields can't be written, not even with a dotted key; an empty timer state doesn't throw |
+| `electron/trayMenu.test.cjs` | A preset name keeps its "&" in the tray menu |
 | `electron/bundlePath.test.cjs` | `app://bundle/` maps only to files inside `dist/`; `../` and encoded tricks, other schemes and hosts are refused |
 
 Android: tests in `SyncDecisionTest` (same sync rule as Windows, reading the server's answers), `NotionSessionTest` (the same sign-in and refresh rules as Windows, the challenge, the Dev build's own app link, reading the server's answers), `SyncPayloadJsonTest`, `DescriptionAutoSaveTest` (same auto-save rule as Windows), `SetupStepTest` (same setup-screen rule as Windows), `SettingsPageTest` (every settings page has its own route and is found again by its name; an unknown name gives the list), `TilePositionTest` (which corners of a tile in a group are rounded), `RemoteTimerTest` (which timer from Windows the phone shows, follows or clears; its own timer is never replaced), `PushRegistrarTest` (registered while signed in with sync on, removed when sync is off or on sign-out), `RunningClockTest` (editing the start of a running timer moves its running time on screen and in the notification, as on Windows), `ShortcutIconColorTest` (launcher shortcut colour: no colour keeps the app icon, light colours are darkened just enough for the white hand, hue kept), `BackupRulesTest`, plus the release-script tests in `android/scripts/tests/` (version parsing and bumping, version codes, keystore-secret decoding).
@@ -121,10 +124,15 @@ on pull requests and is not a required check. A run takes a few minutes. It buil
 
 It covers what is on screen **without signing in** (a fresh settings folder, signed out):
 
-- the first start (signed out, the app opens Settings: the Notion sign-in, Sync, Workspaces with
-  "+ Add workspace" switched off) and Back to the set-up screen "Connect to Notion";
-- two check boxes that flip ("Keep window on top", "Show Open in Notion link");
-- dark and light appearance and English and Dutch, each shown on Settings and on the set-up screen.
+- the first start (signed out, the app opens Settings: the hub with its five cards and the two
+  switches under "Windows");
+- a switch on the hub that flips ("Keep window on top");
+- the pages behind the cards: Notion (the sign-in button), Workspaces ("Add workspace" switched
+  off), Notion entry actions (a switch that flips), Appearance and Sync (its switch is off and
+  can't be used while signed out);
+- the way back: the back arrow and Escape lead from a page to the hub, the back arrow on the hub
+  to the set-up screen "Connect to Notion";
+- dark and light appearance and English and Dutch, each shown on the hub and on the set-up screen.
 
 The window is a fixed 340 x 620 widget, so there is no narrow or wide variant. **Not covered:**
 everything that needs a Notion sign-in: the timer, workspaces and their settings, recent entries,
@@ -140,7 +148,8 @@ whenever you like.
 **How it works.** No new dependency: the script starts Electron with Chromium's
 `--remote-debugging-port` and drives the page over the Chrome DevTools Protocol, with Node's
 built-in `fetch` and `WebSocket` (Node 22 or newer). It finds buttons by their visible text or
-aria-label, so a step like `click('Open settings')` reads like what a person does. The pictures show
+aria-label and a setting card by its title, so a step like `click('Open settings')` or
+`openCard('Appearance')` reads like what a person does. The pictures show
 the page inside the window, not the Windows title bar. The logic that needs no window (finding the
 app's page, matching labels, the report table, where the settings folder is) is in
 `screenshots-lib.mjs` and unit tested in `screenshots-lib.test.mjs`. Add a step to the walk for

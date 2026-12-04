@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildReport, findByLabel, findOption, labelMatches, normalize, parseSteps, pickPageTarget, settingsFolder, shotName, slug, textShown } from './screenshots-lib.mjs';
+import { buildReport, findByLabel, findCard, findOption, labelMatches, normalize, parseSteps, pickPageTarget, settingsFolder, shotName, slug, textShown } from './screenshots-lib.mjs';
 
 // A tiny stand-in for the page: elements with the few properties findByLabel reads.
 const el = (props) => ({ tagName: 'BUTTON', textContent: '', disabled: false, getAttribute: (name) => props.attrs?.[name] ?? null, getClientRects: () => (props.hidden ? [] : [{}]), ...props });
@@ -110,4 +110,18 @@ test('settingsFolder follows the platform', () => {
   assert.equal(settingsFolder({ platform: 'linux', env: { XDG_CONFIG_HOME: '/tmp/c' }, home: '/home/a', name: 'Time Tracker' }), '/tmp/c/Time Tracker');
   assert.equal(settingsFolder({ platform: 'darwin', env: {}, home: '/Users/a', name: 'Time Tracker' }), '/Users/a/Library/Application Support/Time Tracker');
   assert.equal(settingsFolder({ platform: 'win32', env: {}, home: 'x', name: 'Time Tracker' }), null);
+});
+
+test('findCard finds a setting card by its title, whatever its summary says', () => {
+  const cardButton = (title, extra = {}) => ({ disabled: false, querySelector: (sel) => (sel === '[data-card-title]' && title !== null ? { textContent: title } : null), ...extra });
+  const notion = cardButton(' Notion ');
+  const actions = cardButton('Notion entry actions');
+  const plain = cardButton(null);
+  const off = cardButton('Sync', { disabled: true });
+  const page = { querySelectorAll: () => [plain, actions, notion, off] };
+  assert.equal(findCard(page, 'notion'), notion);
+  assert.equal(findCard(page, 'Notion entry actions'), actions);
+  assert.equal(findCard(page, 'Sync'), null);
+  assert.equal(findCard(page, 'Workspaces'), null);
+  assert.equal(findCard(page, ' '), null);
 });

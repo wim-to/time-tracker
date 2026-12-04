@@ -15,6 +15,7 @@ export default {
   btnClear: 'Wissen',
   hintManualEnd: 'Een eindtijd invullen stopt de timer.',
   toastEndBeforeStart: 'De eindtijd moet na de starttijd liggen.',
+  toastStartInFuture: 'De starttijd kan niet in de toekomst liggen.',
   warnNotSignedIn: 'Niet aangemeld bij Notion.',
   setupConnectTitle: 'Verbind met Notion',
   setupConnectBody: 'Meld je aan met Notion in Instellingen om tijd bij te houden.',
@@ -38,12 +39,12 @@ export default {
   titleDeleteWorkspaceDisabled: 'Stop de timer eerst',
   titleMoveUp: 'Omhoog',
   titleMoveDown: 'Omlaag',
-  btnAddWorkspace: '+ Werkruimte toevoegen',
+  btnAddWorkspace: 'Werkruimte toevoegen',
   labelAlwaysOnTop: 'Venster altijd bovenaan houden',
   labelStartWithWindows: 'Starten met Windows',
   labelNotionActions: 'Notion-acties',
-  labelShowNotionLink: 'Toon “Openen in Notion”-link bij actieve/recente timers',
-  labelShowArchiveAction: 'Toon archiveeractie bij actieve/recente timers',
+  labelShowNotionLink: 'Toon “Openen in Notion”-link',
+  labelShowArchiveAction: 'Toon archiveeractie',
 
   // Notion-page sync
   labelSync: 'Synchronisatie',
@@ -80,7 +81,7 @@ export default {
   loadingProperties: 'Laden…',
   sectionExtraFields: 'Extra velden (optioneel)',
   hintExtraFields: 'Tot vijf extra velden, in te vullen op de timer.',
-  btnAddExtraField: '+ Veld toevoegen',
+  btnAddExtraField: 'Veld toevoegen',
   titleRemoveExtraField: 'Veld verwijderen',
   placeholderSelectField: 'Kies veld…',
   labelRequiredField: 'Verplicht',
@@ -126,7 +127,6 @@ export default {
   btnRestartToUpdate: 'Herstarten',
 
   // Back button
-  btnBack: '←',
   titleBack: 'Terug',
   titleSettings: 'Instellingen',
 
@@ -145,7 +145,7 @@ export default {
   btnSaveChanges: 'Opslaan',
 
   labelTheme: 'Weergave',
-  theme_auto: 'Automatisch',
+  theme_auto: 'Systeem',
   theme_light: 'Licht',
   theme_dark: 'Donker',
 
@@ -196,4 +196,16 @@ export default {
   labelTimeFormat: 'Tijdindeling',
   opt12h: '12-uurs (AM/PM)',
   opt24h: '24-uurs',
+
+  // Settings hub, switches and summaries
+  hintNotionActions: 'Bij actieve en recente timers.',
+  switchOn: 'Aan',
+  switchOff: 'Uit',
+  labelThemeMode: 'Thema',
+  groupWindows: 'Windows',
+  summaryNotSignedIn: 'Niet aangemeld',
+  summaryNotionLink: 'Link “Openen in Notion”',
+  summaryArchive: 'archiveren',
+  summarySyncOn: 'Aan op dit toestel',
+  summarySyncOff: 'Uit op dit toestel',
 };

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { computeStartTime, computeEndTime } from '../lib/rounding.js';
-import { toNotionDateTime, fallbackDescription, isFallbackDescription } from '../lib/format.js';
+import { toNotionDateTime, fallbackDescription, isFallbackDescription, addDays } from '../lib/format.js';
 import { t, setLocale } from '../lib/i18n.js';
 import { errorMessage, isSignInCancelled } from '../lib/errors.js';
 import { withPresetTitles, needsPresetTitles } from '../lib/presets.js';
@@ -78,6 +78,15 @@ let initialized = false;
 // The in-flight loadExtraFields() of the selected workspace, so a start can
 // wait for its field definitions.
 let extrasLoadPromise = null;
+
+// Edits to the running entry that the timer view has not written to Notion yet (a description
+// still being typed, an extra field inside its save delay) live in that view. It registers a
+// function here that writes them, so every way of stopping can save them first.
+let pendingEditsFlusher = null;
+/** Registers (or, with null, removes) the function that writes the timer view's unsaved edits. */
+export function setPendingEditsFlusher(flusher) {
+  pendingEditsFlusher = typeof flusher === 'function' ? flusher : null;
+}
 
 /**
  * The input definitions for a workspace's extra properties: the live Notion type of each
@@ -623,9 +632,10 @@ export const useStore = create((set, get) => ({
    * Starts a timer now, or at `startAt` (a Date) when the user picked a start time on the
    * idle screen for a timer they forgot to start. A time later than now is taken as
    * yesterday's. Anything else (a click event, no argument) starts now.
+   * Resolves true once the timer runs, false when nothing was started.
    */
   startTimer: async (startAt) => {
-    if (get().timer.running || get().isStarting) return;
+    if (get().timer.running || get().isStarting) return false;
     set({ isStarting: true });
 
     // The field definitions decide which extra properties get written, so a
@@ -638,12 +648,13 @@ export const useStore = create((set, get) => ({
     const workspace = state.workspaces.find((w) => w.id === state.selectedWorkspaceId);
     if (!workspace) {
       set({ isStarting: false });
-      return;
+      return false;
     }
 
     const now = new Date();
     let rawStart = startAt instanceof Date && !isNaN(startAt) ? startAt : now;
-    if (rawStart > now) rawStart = new Date(rawStart.getTime() - 24 * 3600 * 1000);
+    // The same clock time yesterday; 24 hours back is an hour off when the clocks changed.
+    if (rawStart > now) rawStart = addDays(rawStart, -1);
     const startISO = toNotionDateTime(rawStart);
     // An empty description becomes the start date on the Notion page; the
     // description input stays empty so nothing is pre-filled for the user.
@@ -669,7 +680,7 @@ export const useStore = create((set, get) => ({
     } catch (err) {
       set({ isStarting: false });
       state.addToast({ type: 'error', message: `${t('toastStartError')}: ${errorMessage(err)}` });
-      return;
+      return false;
     }
     recentlyStarted.set(pageId, Date.now());
 
@@ -696,6 +707,7 @@ export const useStore = create((set, get) => ({
     set({ isStarting: false, description });
     get().loadRunningTimers();
     get().loadRecentEntries();
+    return true;
   },
 
   /**
@@ -727,9 +739,12 @@ export const useStore = create((set, get) => ({
 
     if (get().timer.running) {
       set({
+        // The dialog is part of the timer view; a preset picked from the tray or a shortcut
+        // while Settings is open would otherwise raise it where nobody sees it.
+        view: 'timer',
         showAlreadyRunningWarning: true,
         pendingStartAction: async () => {
-          const stopped = await get()._stopActivePage();
+          const stopped = await get()._saveEditsAndStopActivePage();
           if (!stopped) return;
           await action();
         }
@@ -770,16 +785,11 @@ export const useStore = create((set, get) => ({
         const relProp = pm?.timeEntryRelationProp;
         const projectId = relProp ? parsePropertyValue('relation', props[relProp]) || null : null;
 
-        const extraValues = {};
-        if (workspace.extraProps?.length && workspace.timeEntriesDbId) {
-          const schema = await api.getDatabaseSchema(workspace.timeEntriesDbId).catch(() => ({}));
-          for (const { propName: name } of workspace.extraProps) {
-            const type = schema?.[name]?.type;
-            if (!type || !WRITABLE_EXTRA_TYPES.includes(type)) continue;
-            extraValues[name] = parsePropertyValue(type, props[name]);
-          }
-        }
-        set({ selectedProjectId: projectId, extraValues });
+        set({ selectedProjectId: projectId });
+        // Without the schema the entry's field values can't be read: the values
+        // selectWorkspace() set stay as they are (a failed fetch is not "no values").
+        const extraValues = await readExtraValues(workspace, props);
+        if (extraValues) set({ extraValues });
       } catch {
         // Fall back to whatever selectWorkspace() already set (empty/active values),
         // the timer can still be started, just without the restored project/extras.
@@ -792,7 +802,7 @@ export const useStore = create((set, get) => ({
       set({
         showAlreadyRunningWarning: true,
         pendingStartAction: async () => {
-          const stopped = await get()._stopActivePage();
+          const stopped = await get()._saveEditsAndStopActivePage();
           if (!stopped) return;
           await action();
         }
@@ -820,7 +830,7 @@ export const useStore = create((set, get) => ({
     set({
       showAlreadyRunningWarning: true,
       pendingStartAction: async () => {
-        const stopped = await get()._stopActivePage();
+        const stopped = await get()._saveEditsAndStopActivePage();
         if (!stopped) return;
         get().loadRunningTimers();
         get().loadRecentEntries();
@@ -858,10 +868,20 @@ export const useStore = create((set, get) => ({
     api.setTimerRunning(true, ws?.color?.trim() || null);
   },
 
+  /**
+   * Moves the running entry's start. Resolves false when nothing was changed: the time is the
+   * one it already has, or it lies in the future (a message says so).
+   */
   updateStartTime: async (newStart) => {
     const state = get();
-    if (!state.timer.running) return;
+    if (!state.timer.running) return false;
+    if (!(newStart instanceof Date) || isNaN(newStart)) return false;
     const startISO = toNotionDateTime(newStart);
+    if (startISO === state.timer.startISO) return false;
+    if (newStart.getTime() > Date.now()) {
+      get().addToast({ type: 'error', message: t('toastStartInFuture') });
+      return false;
+    }
     const pm = state.timer.propertyMap;
     set((s) => ({
       timer: {
@@ -882,10 +902,12 @@ export const useStore = create((set, get) => ({
         projectName: '',
         description: state.description,
         propertyMap: pm,
+        // Restored when the app restarts; leaving them out emptied the extra fields then.
+        extraValues: state.extraValues,
       },
     });
 
-    if (!pm?.timeEntryDateProp) return;
+    if (!pm?.timeEntryDateProp) return true;
     try {
       await api.updatePage(state.timer.notionPageId, {
         [pm.timeEntryDateProp]: { date: { start: startISO, end: null } },
@@ -894,10 +916,33 @@ export const useStore = create((set, get) => ({
       const msg = errorMessage(err);
       if (isPageDeletedError(msg)) {
         get()._showDeletedPageDialog(state.timer);
-        return;
+        return true;
       }
       get().addToast({ type: 'error', message: `${t('toastUpdateError')}: ${msg}` });
     }
+    return true;
+  },
+
+  /**
+   * Writes the timer view's unsaved edits to Notion (see setPendingEditsFlusher). Resolves
+   * false when they couldn't be saved (a toast says why), so the caller leaves the entry running.
+   */
+  flushPendingEdits: async () => {
+    if (!pendingEditsFlusher) return true;
+    return (await pendingEditsFlusher()) !== false;
+  },
+
+  /** _stopActivePage, after saving the timer view's unsaved edits. Used by "Stop and start new". */
+  _saveEditsAndStopActivePage: async () => {
+    if (!(await get().flushPendingEdits())) return false;
+    return get()._stopActivePage();
+  },
+
+  /** "Stop timer" in the tray menu: saves unsaved edits, then stops like the Stop button. */
+  stopTimerFromTray: async () => {
+    if (!get().timer.running || get().isStopping) return;
+    if (!(await get().flushPendingEdits())) return;
+    await get().stopTimer();
   },
 
   /**
@@ -1199,17 +1244,13 @@ export const useStore = create((set, get) => ({
       // different workspace or not have finished loading yet. Fetch the live
       // schema directly, same as loadExtraFields does, to get the real type
       // for each configured extra field.
-      const extraValues = {};
-      if (workspace.extraProps?.length && workspace.timeEntriesDbId) {
-        const schema = await api.getDatabaseSchema(workspace.timeEntriesDbId).catch(() => ({}));
-        for (const { propName: name } of workspace.extraProps) {
-          const type = schema?.[name]?.type;
-          if (!type || !WRITABLE_EXTRA_TYPES.includes(type)) continue;
-          extraValues[name] = parsePropertyValue(type, props[name]);
-        }
-      }
+      // When the schema can't be fetched the values are unknown, not empty: the
+      // current ones stay. Emptying them made the next description save clear
+      // the fields on the Notion page.
+      const fetched = await readExtraValues(workspace, props);
 
       if (get().timer.notionPageId !== pageId) return;
+      const extraValues = fetched ?? get().extraValues;
       set({ selectedProjectId: projectId, extraValues });
       const { timer: current } = get();
       api.saveSettings({
@@ -1337,8 +1378,13 @@ export const useStore = create((set, get) => ({
         const updatedAt = local.settingsUpdatedAt || new Date().toISOString();
         const result = await api.putSyncedSettings(buildSyncPayload(local, updatedAt));
         if (result.accepted) {
-          await api.saveSettings({ settingsUpdatedAt: updatedAt, lastSyncedUpdatedAt: updatedAt });
-          set({ settingsUpdatedAt: updatedAt, lastSyncedUpdatedAt: updatedAt });
+          // Only "what the server has" moves. A setting changed while the push was under way
+          // has a newer settingsUpdatedAt; writing the pushed one over it made that edit look
+          // synced, and it was never sent.
+          const patch = { lastSyncedUpdatedAt: updatedAt };
+          if (!get().settingsUpdatedAt) patch.settingsUpdatedAt = updatedAt;
+          await api.saveSettings(patch);
+          set(patch);
         } else if (result.payload) {
           // Another device was faster with newer settings.
           await pullSyncPayload(set, get, result.payload);
@@ -1468,6 +1514,29 @@ async function waitForExtraFields(get) {
   if (get().extrasLoading && extrasLoadPromise) {
     await extrasLoadPromise.catch(() => {});
   }
+}
+
+/**
+ * The values of a workspace's extra fields as they are on a Notion page (`props`), read with
+ * the live types from the database schema. Null when the schema could not be fetched, so the
+ * caller keeps the values it has instead of taking "unknown" for "empty".
+ */
+async function readExtraValues(workspace, props) {
+  const extraValues = {};
+  if (!(workspace.extraProps?.length && workspace.timeEntriesDbId)) return extraValues;
+  let schema;
+  try {
+    schema = await api.getDatabaseSchema(workspace.timeEntriesDbId);
+  } catch {
+    return null;
+  }
+  if (!schema) return null;
+  for (const { propName: name } of workspace.extraProps) {
+    const type = schema[name]?.type;
+    if (!type || !WRITABLE_EXTRA_TYPES.includes(type)) continue;
+    extraValues[name] = parsePropertyValue(type, props[name]);
+  }
+  return extraValues;
 }
 
 /** Builds the payload written to the sync page's code block. Excludes the

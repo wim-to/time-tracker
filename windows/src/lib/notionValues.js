@@ -60,6 +60,21 @@ export function coerceInputValue(type, value) {
 }
 
 /**
+ * The input values for a form showing `defs` ([{ name, type }]): every stored value brought
+ * into the shape its field's input reads (coerceInputValue), and a neutral value for a field
+ * that has none yet. Values of fields that are not in `defs` are kept as they are.
+ */
+export function inputValuesFor(defs, values) {
+  const next = { ...values };
+  for (const def of defs) {
+    next[def.name] = next[def.name] === undefined
+      ? emptyValueFor(def.type)
+      : coerceInputValue(def.type, next[def.name]);
+  }
+  return next;
+}
+
+/**
  * Converts a raw input value into a Notion API property value.
  * Returns null when the value is empty; empty fields are omitted from the
  * create payload so Notion keeps its own defaults.

@@ -11,8 +11,9 @@
 @theme {
   --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
 
-  /* Fluent corner radii: 4px for controls, 8px for cards, dialogs and flyouts. */
+  /* Fluent corner radii: 4px for controls, 6px for setting cards, 8px for cards, dialogs and flyouts. */
   --radius-md: 0.25rem;
+  --radius-card: 0.375rem;
   --radius-lg: 0.5rem;
 
   --color-app: var(--fl-app);
@@ -47,6 +48,7 @@
   --color-danger: var(--fl-danger);
   --color-danger-bg: var(--fl-danger-bg);
   --color-danger-stroke: var(--fl-danger-stroke);
+  --color-warning: var(--fl-warning);
   --color-warning-bg: var(--fl-warning-bg);
   --color-warning-stroke: var(--fl-warning-stroke);
   --color-info-bg: var(--fl-info-bg);
@@ -94,6 +96,7 @@
   --fl-danger: #ff99a4;
   --fl-danger-bg: #442726;
   --fl-danger-stroke: rgba(255, 153, 164, 0.4);
+  --fl-warning: #fce100;
   --fl-warning-bg: #433519;
   --fl-warning-stroke: rgba(252, 225, 0, 0.35);
   --fl-info-bg: #2b2b2b;
@@ -137,6 +140,7 @@ html.light {
   --fl-danger: #c42b1c;
   --fl-danger-bg: #fde7e9;
   --fl-danger-stroke: rgba(196, 43, 28, 0.3);
+  --fl-warning: #9d5d00;
   --fl-warning-bg: #fff4ce;
   --fl-warning-stroke: rgba(157, 93, 0, 0.3);
   --fl-info-bg: #f6f6f6;
@@ -184,9 +188,26 @@ select {
   box-shadow: inset 0 -1px 0 var(--fl-accent);
 }
 
+/* Native drop-down lists get the app's own arrow, so they look the same as the other fields. */
+select {
+  appearance: none;
+  padding-right: 28px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--fl-fg2) 50%), linear-gradient(135deg, var(--fl-fg2) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+/* The lists themselves follow the theme (Chromium draws them from color-scheme). */
+select option {
+  background-color: var(--fl-flyout);
+  color: var(--fl-fg1);
+}
+
 /* Fluent keyboard focus ring */
 button:focus-visible,
 a:focus-visible,
+select:focus-visible,
 input[type='checkbox']:focus-visible,
 input[type='radio']:focus-visible {
   outline: 2px solid var(--fl-fg1);
