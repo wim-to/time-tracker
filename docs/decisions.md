@@ -1,5 +1,33 @@
 # Technical decisions
 
+## 2026-12-04: The vulnerability check in CI covers every package of the Windows app
+
+CI ran `npm audit --omit=dev`, which only looks at the packages that ship inside the app. Electron,
+React and zustand are development dependencies (electron-builder needs Electron there, and Vite
+bundles the other two), so a vulnerable Electron would not have failed the check. A second step,
+`npm run audit:all` (`windows/scripts/audit.mjs`), now checks the whole tree and fails on any high
+or critical advisory. The first step stays as it was.
+
+Clean-up first: `npm audit fix` (without `--force`) took the findings from 10 (1 critical, 1 high,
+8 moderate) to 7 (1 high, 6 moderate); only `package-lock.json` changed. What remains cannot be
+fixed without breaking something:
+
+- **`tar` 7.5.24, high** (18 advisories, fixed in tar 8). electron-builder (`app-builder-lib`,
+  `node-gyp`) still asks for tar 7. tar runs while the installer is built, on archives
+  electron-builder downloads itself, and is not part of the installed app. These 18 advisory ids
+  are the only exceptions in `scripts/audit.mjs`. **Remove them when electron-builder accepts
+  tar 8.** The check fails by itself once an excepted advisory is gone, as a reminder.
+- **`minimatch`, moderate** (6 findings, all inside electron-builder). The only fix npm offers is
+  `--force`, which would put electron-builder back to version 24. Moderate findings don't fail
+  the check.
+
+No new package: the script uses Node.js only. Rejected: a plain `npm audit --audit-level=high` on
+the whole tree (fails on tar today, and would stay red until electron-builder moves);
+`npm audit fix --force` (a breaking downgrade of electron-builder); excepting the whole `tar`
+package (a new tar advisory would then pass unseen); moving Electron to `dependencies`
+(electron-builder refuses that). The worker's CI job has no vulnerability check at all; that is
+left as it is here.
+
 ## 2026-12-04: Development settings only work when the app runs from source
 
 `NOTION_API_BASE_URL` (a mock Notion server) and `VITE_DEV_SERVER_URL` (the Vite dev server) were

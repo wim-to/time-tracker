@@ -15,6 +15,7 @@
     "test": "node --test \"src/**/*.test.js\" \"electron/**/*.test.cjs\" \"scripts/**/*.test.mjs\"",
     "screenshots": "npm run build && node scripts/screenshots.mjs screenshots-out",
     "lint": "eslint .",
+    "audit:all": "node scripts/audit.mjs",
     "check": "npm run lint && npm test && npm run build",
     "dist": "npm run build && electron-builder --win",
     "dist:dev": "npm run build && electron-builder --win --config electron-builder.dev.cjs",

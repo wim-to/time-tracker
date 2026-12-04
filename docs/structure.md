@@ -34,6 +34,8 @@ time-tracker-for-notion/
 │   ├── scripts/smoke-test-installer.ps1  CI: install, start and uninstall the installer on Windows
 │   ├── scripts/screenshots.mjs       Screenshot run: starts the app and walks through it over the DevTools Protocol (testing.md)
 │   ├── scripts/screenshots-lib.mjs   Its testable parts (find the page, match labels, the report table), with screenshots-lib.test.mjs
+│   ├── scripts/audit.mjs             CI: vulnerability check of every dependency, with the list of accepted advisories (testing.md)
+│   ├── scripts/audit-lib.mjs         Its rule (high or critical fails unless excepted), with audit-lib.test.mjs
 │   ├── electron/
 │   │   ├── main.cjs                  Window, tray, IPC handlers (sender-checked), app:// protocol, lifecycle
 │   │   ├── ipcValidation.cjs         Checks on what the UI sends over IPC (Notion ids, types, settings keys), unit tested
