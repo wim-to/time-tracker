@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advisoryId, blockingAdvisories, evaluateAudit } from './audit-lib.mjs';
+import { advisoryId, blockingAdvisories, evaluateAudit, staleWarning } from './audit-lib.mjs';
 
 const advisory = (name, id, severity) => ({
   source: 1,
@@ -76,10 +76,38 @@ test('the same advisory id in another package is not excepted', () => {
   assert.deepEqual(result.failures.map((f) => f.package), ['other']);
 });
 
-test('an exception that matches nothing any more fails the check', () => {
+test('an exception that matches nothing any more is reported as stale, and does not fail the check', () => {
   const result = evaluateAudit(report(moderateOnly), exceptions);
-  assert.equal(result.ok, false);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.failures, []);
   assert.deepEqual(result.stale, [{ package: 'tar', id: TAR_KNOWN }]);
+});
+
+test('a stale exception does not hide a new high finding', () => {
+  const result = evaluateAudit(
+    report({ electron: { name: 'electron', severity: 'high', via: [advisory('electron', 'GHSA-9999-8888-7777', 'high')] } }),
+    exceptions
+  );
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.failures.map((f) => f.package), ['electron']);
+  assert.deepEqual(result.stale, [{ package: 'tar', id: TAR_KNOWN }]);
+});
+
+test('an excepted advisory that dropped to moderate counts as stale', () => {
+  const result = evaluateAudit(
+    report({ tar: { name: 'tar', severity: 'moderate', via: [advisory('tar', TAR_KNOWN, 'moderate')] } }),
+    exceptions
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.stale, [{ package: 'tar', id: TAR_KNOWN }]);
+});
+
+test('staleWarning is a GitHub warning that names the file and the ids, or nothing', () => {
+  assert.equal(
+    staleWarning([{ package: 'tar', id: TAR_KNOWN }, { package: 'tar', id: TAR_NEW }], 'windows/scripts/audit.mjs'),
+    `::warning title=Audit exception no longer needed::Remove from windows/scripts/audit.mjs: tar ${TAR_KNOWN}, tar ${TAR_NEW}`
+  );
+  assert.equal(staleWarning([], 'windows/scripts/audit.mjs'), null);
 });
 
 test('a package that is only affected through another one is counted once, at the source', () => {

@@ -3,7 +3,8 @@
 //
 // The rule: every high or critical advisory anywhere in the dependency tree fails the check,
 // unless its advisory id (GHSA-…) is on the list of exceptions. An exception that no longer
-// matches anything fails too, so the list cannot outlive its reason.
+// matches anything is reported as stale: a warning, not a failure, because it is no risk and
+// would otherwise turn unrelated pull requests red.
 
 const BLOCKING = new Set(['high', 'critical']);
 
@@ -34,7 +35,7 @@ export function blockingAdvisories(report) {
 /**
  * exceptions: [{ package, ids: [GHSA ids], reason, until }].
  * Returns { ok, failures: advisories that block, excepted: advisories let through,
- * stale: [{ package, id }] exceptions that match nothing }.
+ * stale: [{ package, id }] exceptions that match nothing }. Only failures make ok false.
  */
 export function evaluateAudit(report, exceptions = []) {
   const allowed = new Set();
@@ -59,5 +60,15 @@ export function evaluateAudit(report, exceptions = []) {
       if (!used.has(`${exception.package} ${id}`)) stale.push({ package: exception.package, id });
     }
   }
-  return { ok: failures.length === 0 && stale.length === 0, failures, excepted, stale };
+  return { ok: failures.length === 0, failures, excepted, stale };
+}
+
+/**
+ * The GitHub Actions warning for stale exceptions (shown on the run and the pull request), or
+ * null when there are none. `file` is where the list lives.
+ */
+export function staleWarning(stale, file) {
+  if (!stale?.length) return null;
+  const ids = stale.map((s) => `${s.package} ${s.id}`).join(', ');
+  return `::warning title=Audit exception no longer needed::Remove from ${file}: ${ids}`;
 }

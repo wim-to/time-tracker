@@ -95,8 +95,10 @@ screenshot first: a screen that was still loading is a timing problem in the scr
    only with a breaking `npm audit fix --force`).
 
 An exception names one advisory (its `GHSA-…` id) of one package, with the reason and when it
-ends. Another advisory for the same package still fails, and an exception that no longer matches
-anything fails too, so the list is cleaned up as soon as a fix lands. The only exceptions today
+ends. Another advisory for the same package still fails. An exception that no longer matches
+anything does not fail the step: the run shows the warning "Audit exception no longer needed" with
+the ids to remove from `windows/scripts/audit.mjs`. The step also fails when npm gives no usable
+answer. The only exceptions today
 are the advisories of `tar` 7, which electron-builder uses while building the installer (fixed in
 tar 8, which electron-builder does not accept yet). When the step fails: run `npm audit fix` in
 `windows/` (never `--force`) and push the changed `package-lock.json`. The rule is in
@@ -104,7 +106,7 @@ tar 8, which electron-builder does not accept yet). When the step fails: run `np
 
 ## What is covered
 
-All tests are unit tests. Windows: 179 tests across 26 files, among them:
+All tests are unit tests. Windows: 182 tests across 26 files, among them:
 
 | File | Covers |
 |---|---|

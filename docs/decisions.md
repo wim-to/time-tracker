@@ -16,7 +16,9 @@ fixed without breaking something:
   `node-gyp`) still asks for tar 7. tar runs while the installer is built, on archives
   electron-builder downloads itself, and is not part of the installed app. These 18 advisory ids
   are the only exceptions in `scripts/audit.mjs`. **Remove them when electron-builder accepts
-  tar 8.** The check fails by itself once an excepted advisory is gone, as a reminder.
+  tar 8.** Once an excepted advisory is gone, the run shows the warning "Audit exception no longer
+  needed" with the ids to remove. It does not fail: a leftover exception is no risk and would
+  turn unrelated pull requests red.
 - **`minimatch`, moderate** (6 findings, all inside electron-builder). The only fix npm offers is
   `--force`, which would put electron-builder back to version 24. Moderate findings don't fail
   the check.

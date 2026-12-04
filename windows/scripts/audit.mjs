@@ -1,14 +1,15 @@
 // The whole-tree vulnerability check for CI: `npm run audit:all`.
 // Runs `npm audit --json` over every dependency (also Electron, React and the build tools, which
 // `npm audit --omit=dev` leaves out) and fails on any high or critical advisory that is not
-// listed below. The rule itself is in audit-lib.mjs (unit tested). Needs the network.
+// listed below. A listed advisory that is gone only gives a warning. The rule itself is in
+// audit-lib.mjs (unit tested). Needs the network.
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { evaluateAudit } from './audit-lib.mjs';
+import { evaluateAudit, staleWarning } from './audit-lib.mjs';
 
 // Advisories that are known and accepted for now. Each entry says why and when it goes away.
-// An id that no longer shows up in the audit fails the check: remove it from this list then.
+// An id that no longer shows up in the audit gives a warning on the run: remove it from this list then.
 const EXCEPTIONS = [
   {
     package: 'tar',
@@ -40,6 +41,7 @@ const EXCEPTIONS = [
   },
 ];
 
+const EXCEPTIONS_FILE = 'windows/scripts/audit.mjs';
 const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 // npm exits with 1 when it finds anything at all; the JSON on stdout is what counts.
@@ -77,8 +79,10 @@ if (failures.length) {
   console.error('\nTry `npm audit fix` (never `--force`). Add an exception only with a reason and an end condition.');
 }
 if (stale.length) {
-  console.error(`\nExceptions that no longer match anything (${stale.length}); remove them from scripts/audit.mjs:`);
-  for (const s of stale) console.error(`  ${s.package}  ${s.id}`);
+  // Not a risk, so a warning (GitHub shows it on the run and the pull request), not a failure.
+  console.log(`\nExceptions that are no longer needed (${stale.length}); remove them from ${EXCEPTIONS_FILE}:`);
+  for (const s of stale) console.log(`  ${s.package}  ${s.id}`);
+  console.log(staleWarning(stale, EXCEPTIONS_FILE));
 }
 if (!ok) process.exit(1);
 console.log('\nNo high or critical advisory outside the accepted list.');
