@@ -224,7 +224,101 @@ test('a refresh answer for an older sign-in does not replace a newer one', async
   tokens.set({ accessToken: 'fresh', refreshToken: 'nrt_fresh', workspaceName: 'Other' });
   release();
 
-  assert.equal(await refreshing, 'fresh');
+  // The request that was waiting belongs to the old sign-in: it does not get the new token.
+  assert.equal(await refreshing, null);
   assert.equal(tokens.get().refreshToken, 'nrt_fresh');
   assert.deepEqual(changes, []);
+});
+
+/** A session whose browser comes straight back, signing in as `next` (the /token answer). */
+function sessionSigningInAs(tokens, next, extra = {}) {
+  const routes = { '/token': () => [200, next], ...extra.routes };
+  const server = fakeServer(routes);
+  const session = createNotionSession({
+    tokens,
+    openBrowser: browserReturning({ code: 'the-code', state: 'the-state' }).openBrowser,
+    authUrl: AUTH,
+    fetchImpl: server.fetchImpl,
+    ...extra.options,
+  });
+  return { session, server };
+}
+
+test('a request started under one sign-in never gets the token of the next one', async () => {
+  const tokens = memoryTokens({ accessToken: 'a-token', refreshToken: 'a-refresh', workspaceName: 'Work' });
+  const { session, server } = sessionSigningInAs(tokens, { access_token: 'b-token', refresh_token: 'b-refresh', workspace_name: 'Home' });
+
+  // A request reads its token, then the user signs out and signs in to another account.
+  const held = session.token();
+  assert.equal(held, 'a-token');
+  session.signOut();
+  await session.signIn();
+  assert.equal(session.token(), 'b-token');
+
+  // Notion refuses the old token: the old request must not go on with the new account's token.
+  assert.equal(await session.refresh(held), null);
+  assert.equal(server.calls.filter((c) => c.path === '/refresh').length, 0);
+  assert.equal(tokens.get().accessToken, 'b-token');
+});
+
+test('choosing another account without signing out first also cuts off earlier requests', async () => {
+  const tokens = memoryTokens({ accessToken: 'a-token', refreshToken: 'a-refresh', workspaceName: 'Work' });
+  const { session } = sessionSigningInAs(tokens, { access_token: 'b-token', refresh_token: 'b-refresh', workspace_name: 'Home' });
+  const held = session.token();
+  await session.signIn();
+  assert.equal(await session.refresh(held), null);
+  // A request of the new sign-in still renews as usual.
+  assert.equal(await session.refresh('some-other-token'), 'b-token');
+});
+
+test('a refresh under way when another account signs in is not shared with the new sign-in', async () => {
+  const tokens = memoryTokens({ accessToken: 'a-token', refreshToken: 'a-refresh', workspaceName: 'Work' });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { session, server } = sessionSigningInAs(
+    tokens,
+    { access_token: 'b-token', refresh_token: 'b-refresh', workspace_name: 'Home' },
+    {
+      routes: {
+        '/refresh': async (body) => {
+          if (body.refresh_token === 'a-refresh') { await gate; return [200, { access_token: 'a-renewed', refresh_token: 'a-refresh-2' }]; }
+          return [200, { access_token: 'b-renewed', refresh_token: 'b-refresh-2' }];
+        },
+      },
+    },
+  );
+
+  const oldRefresh = session.refresh(session.token());
+  await session.signIn();
+  // The new account's own request renews with its own refresh token, not the one under way.
+  assert.equal(await session.refresh(session.token()), 'b-renewed');
+  release();
+  assert.equal(await oldRefresh, null);
+  assert.equal(tokens.get().accessToken, 'b-renewed');
+  assert.deepEqual(server.calls.filter((c) => c.path === '/refresh').map((c) => c.body.refresh_token), ['a-refresh', 'b-refresh']);
+});
+
+test('the sign-in is only saved after beforeSignIn, and not at all when that fails', async () => {
+  const tokens = memoryTokens({ accessToken: 'a-token', refreshToken: 'a-refresh', workspaceName: 'Work' });
+  const seen = [];
+  const changes = [];
+  const options = {
+    onChange: (reason) => changes.push(reason),
+    beforeSignIn: async (session) => {
+      // The previous sign-in is still the stored one at this point.
+      seen.push({ next: session.accessToken, workspaceId: session.workspaceId, stored: tokens.get().accessToken });
+    },
+  };
+  const ok = sessionSigningInAs(tokens, { access_token: 'b-token', refresh_token: 'b-refresh', workspace_name: 'Home', workspace_id: 'w2' }, { options });
+  await ok.session.signIn();
+  assert.deepEqual(seen, [{ next: 'b-token', workspaceId: 'w2', stored: 'a-token' }]);
+  assert.equal(tokens.get().accessToken, 'b-token');
+  assert.deepEqual(changes, ['signedIn']);
+
+  const failing = sessionSigningInAs(tokens, { access_token: 'c-token', refresh_token: 'c-refresh', workspace_name: 'Third' }, {
+    options: { onChange: (reason) => changes.push(reason), beforeSignIn: async () => { throw new Error('Notion did not say'); } },
+  });
+  await assert.rejects(failing.session.signIn(), /did not say/);
+  assert.equal(tokens.get().accessToken, 'b-token');
+  assert.deepEqual(changes, ['signedIn']);
 });

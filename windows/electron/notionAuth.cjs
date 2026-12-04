@@ -10,6 +10,10 @@
 //  5. When Notion answers 401, post the refresh token to <server>/refresh once and retry.
 //     If Notion refuses the refresh token, the app is signed out and asks to sign in again.
 //
+// A request belongs to the sign-in it started under. One that is still under way when the user
+// signs out, or signs in again (possibly to another Notion account), is never handed the new
+// sign-in's token: its retry would send the first account's data with the second account's token.
+//
 // Electron-free (the browser and storage are passed in), so it's unit tested in notionAuth.test.cjs.
 
 const crypto = require('crypto');
@@ -128,11 +132,15 @@ const sessionFrom = (data, previous = {}) => ({
  *  - tokens: notionTokens.cjs store
  *  - openBrowser(url): opens the sign-in page
  *  - onChange(reason): 'signedIn' | 'signedOut' | 'expired', so the UI can follow
+ *  - beforeSignIn(session): awaited with the new sign-in before it is saved or used, so the
+ *    caller can find out whose it is and put that account's settings in place (accountData.cjs).
+ *    When it throws, the sign-in fails and the previous state stays.
  */
 function createNotionSession({
   tokens,
   openBrowser,
   onChange = () => {},
+  beforeSignIn = async () => {},
   locale = () => 'en',
   authUrl = AUTH_SERVER_URL,
   fetchImpl = (...args) => fetch(...args),
@@ -140,6 +148,27 @@ function createNotionSession({
 }) {
   let pending = null;
   let refreshing = null;
+  // Counts sign-ins: goes up when the user signs in or out, or the sign-in expires. Renewing
+  // the token of the same sign-in leaves it as it is.
+  let generation = 0;
+  // Which sign-in each access token handed out belongs to (in memory only).
+  const issued = new Map();
+  const MAX_ISSUED = 200;
+
+  function handOut(accessToken) {
+    if (!accessToken) return accessToken;
+    if (!issued.has(accessToken)) {
+      if (issued.size >= MAX_ISSUED) issued.delete(issued.keys().next().value);
+      issued.set(accessToken, generation);
+    }
+    return accessToken;
+  }
+
+  /** From here on it is another sign-in (or none): nothing started before may use it. */
+  function newGeneration() {
+    generation += 1;
+    refreshing = null;
+  }
 
   const account = () => {
     const session = tokens.get();
@@ -171,7 +200,11 @@ function createNotionSession({
       if (status !== 200 || !data.access_token) {
         throw new Error(`Notion sign-in failed (${data.error || `HTTP ${status}`})`);
       }
-      tokens.set(sessionFrom(data));
+      const session = sessionFrom(data);
+      await beforeSignIn(session);
+      newGeneration();
+      tokens.set(session);
+      handOut(session.accessToken);
       onChange('signedIn');
       return account();
     } finally {
@@ -185,14 +218,17 @@ function createNotionSession({
   }
 
   function signOut() {
+    newGeneration();
     tokens.set(null);
     onChange('signedOut');
   }
 
   async function doRefresh() {
+    const startedIn = generation;
     const current = tokens.get();
     if (!current?.refreshToken) {
       if (current) {
+        newGeneration();
         tokens.set(null);
         onChange('expired');
       }
@@ -202,15 +238,16 @@ function createNotionSession({
       refresh_token: current.refreshToken,
     });
     // The answer belongs to the sign-in that asked for it. If the user signed out (or signed in
-    // again) while it was under way, saving it would bring the old sign-in back.
-    const latest = tokens.get();
-    if (latest?.refreshToken !== current.refreshToken) return latest?.accessToken || null;
+    // again) while it was under way, saving it would bring the old sign-in back, and handing the
+    // waiting request the new sign-in's token would send it on under another account.
+    if (generation !== startedIn || tokens.get()?.refreshToken !== current.refreshToken) return null;
     if (status === 200 && data.access_token) {
       tokens.set(sessionFrom(data, current));
-      return data.access_token;
+      return handOut(data.access_token);
     }
     if (status === 400) {
       // Notion no longer accepts this sign-in (revoked, or replaced by a newer one).
+      newGeneration();
       tokens.set(null);
       onChange('expired');
       return null;
@@ -222,21 +259,24 @@ function createNotionSession({
   /**
    * A new access token after Notion refused `failedToken`, or null when the user has to sign
    * in again. Concurrent calls share one refresh; a token that was already renewed by another
-   * call is returned as is.
+   * call is returned as is. A token of an earlier sign-in gets null: that request ends as "not
+   * signed in" instead of going on with the sign-in that came after it.
    */
   async function refresh(failedToken) {
+    if (issued.has(failedToken) && issued.get(failedToken) !== generation) return null;
     const current = tokens.get();
-    if (current && current.accessToken !== failedToken) return current.accessToken;
+    if (current && current.accessToken !== failedToken) return handOut(current.accessToken);
     if (!refreshing) {
-      refreshing = doRefresh().finally(() => {
-        refreshing = null;
+      const mine = doRefresh().finally(() => {
+        if (refreshing === mine) refreshing = null;
       });
+      refreshing = mine;
     }
     return refreshing;
   }
 
   return {
-    token: () => tokens.get()?.accessToken || '',
+    token: () => handOut(tokens.get()?.accessToken) || '',
     refresh,
     account,
     signIn,
