@@ -1,7 +1,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { handleRequest } from './index.js';
-import { SettingsStore, clearIdentityCache, isValidPayload, MAX_PAYLOAD_BYTES } from './sync.js';
+import { SettingsStore, clearIdentityCache, isValidPayload, settingsOperation, MAX_PAYLOAD_BYTES } from './sync.js';
 
 const ORIGIN = 'https://timetracker-signin.example';
 
@@ -130,7 +130,28 @@ test('only other methods are refused', async () => {
   assert.equal((await call('POST', 'tok-alice', {})).status, 405);
 });
 
+test('a device whose clock is far ahead cannot lock the others out', async () => {
+  const stored = new Map();
+  const storage = { get: async (k) => stored.get(k), put: async (k, v) => stored.set(k, v), delete: async (k) => stored.delete(k) };
+  const now = Date.parse('2026-12-04T10:00:00.000Z');
+  const put = (updatedAt, workspaces = []) => settingsOperation(storage, 'PUT', { payload: { updatedAt, workspaces } }, now);
+
+  const ahead = await put('2031-01-01T00:00:00.000Z');
+  assert.equal(ahead.status, 400);
+  assert.deepEqual(await ahead.json(), { error: 'clock_ahead' });
+  assert.equal(stored.size, 0);
+  // A few minutes fast is a normal clock.
+  assert.equal((await put('2026-12-04T10:05:00.000Z')).status, 200);
+
+  // A far-future copy stored before this check gives way to the next push.
+  stored.set([...stored.keys()][0], { updatedAt: '2031-01-01T00:00:00.000Z', workspaces: [] });
+  const next = await put('2026-12-04T09:59:00.000Z', [{ id: 'a' }]);
+  assert.equal(next.status, 200);
+  assert.equal([...stored.values()][0].updatedAt, '2026-12-04T09:59:00.000Z');
+});
+
 test('payload check', () => {
   assert.equal(isValidPayload(payload('2026-10-31T10:00:00.000Z')), true);
   assert.equal(isValidPayload(null), false);
+  assert.equal(isValidPayload({ updatedAt: '2026-10-31T10:00:00.000Z', workspaces: [null, 1, 'x'] }), false);
 });

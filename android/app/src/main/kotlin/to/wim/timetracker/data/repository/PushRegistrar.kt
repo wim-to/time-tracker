@@ -61,6 +61,17 @@ class PushRegistrar(
     /** On sign-out, with the sign-in that was just removed. */
     suspend fun signedOut(previousNotionToken: String) = mutex.withLock { removeLocked(previousNotionToken) }
 
+    /**
+     * Another account signed in on this phone without the previous one signing out first. The
+     * server still lists this phone's address under the previous account and can't be told (its
+     * sign-in is gone), so the address itself is dropped: that account's timers reach no phone,
+     * and the new account registers a fresh one.
+     */
+    suspend fun accountChanged() {
+        mutex.withLock { removeLocked("") }
+        update()
+    }
+
     private suspend fun removeLocked(notionToken: String) {
         val token = registered.get() ?: return
         // The server also forgets addresses Firebase reports gone, so a failed removal is harmless.

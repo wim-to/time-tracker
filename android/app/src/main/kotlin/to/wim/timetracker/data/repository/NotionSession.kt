@@ -117,10 +117,19 @@ class NotionSession(
         }
     }
 
-    /** Marks the data on a phone that was signed in before owners were recorded as this sign-in's. */
+    /**
+     * Marks the data on a phone that was signed in before owners were recorded as this sign-in's,
+     * and adds the user to an owner recorded without one (Notion could not be asked then). Without
+     * the user, someone else in the same workspace would count as the same account.
+     */
     suspend fun claimAccountData() {
         val data = accountData ?: return
-        AccountSwitch.claimForCurrent(data, AccountKey.of(store.loadSession()?.workspaceId, null))
+        val session = store.loadSession() ?: return
+        AccountSwitch.claimForCurrent(data, AccountKey.of(session.workspaceId, null))
+        val owner = data.owner() ?: return
+        if (owner.userId != null || owner.workspaceId != session.workspaceId) return
+        val userId = runCatching { userIdOf(session.accessToken) }.getOrNull() ?: return
+        AccountKey.of(session.workspaceId, userId)?.let { data.setOwner(it) }
     }
 
     fun signOut() {

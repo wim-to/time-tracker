@@ -57,7 +57,8 @@ class TimeTrackerApp : Application() {
         appScope.launch {
             notionSession.events.collect { event ->
                 when (event) {
-                    is SessionEvent.SignedIn -> updatePushRegistration()
+                    is SessionEvent.SignedIn ->
+                        if (event.accountChanged) runCatching { pushRegistrar.accountChanged() } else updatePushRegistration()
                     // The sign-in is gone, so the server can't be told. Dropping the push address
                     // makes sure a timer of this account no longer reaches the phone when
                     // someone else signs in next.
