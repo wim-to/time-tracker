@@ -168,7 +168,7 @@ switches (the Electron fuses) block the debugging port by design.
 - **Cross-app compatibility is tested where it can break silently.** For example, preset values synced from Android must parse in the Windows app.
 - **Regression tests for the store** pin down bugs that lost data or duplicated work: a cleared timer after a failed query, and double initialisation.
 - **Security-relevant main-process logic is split into Electron-free modules** (`apiKey.cjs`, `bundlePath.cjs`) so it can be unit tested.
-- **Not covered by unit tests:** the rest of the Electron main process (the installer smoke test only checks that it starts), `notionClient.cjs`, React views, and the Android app beyond the sync payload (Android lint checks API use, translations and accessibility). These are verified manually, and the `NOTION_API_BASE_URL` override exists to point the desktop app at a mock Notion server for that purpose.
+- **Not covered by unit tests:** the rest of the Electron main process (the installer smoke test only checks that it starts), `notionClient.cjs`, React views, and the Android app beyond the sync payload (Android lint checks API use, translations and accessibility). These are verified manually, and the `NOTION_API_BASE_URL` override exists to point the desktop app at a mock Notion server for that purpose (with `npm run dev` only; an installed app ignores it, `electron/devSettings.cjs`).
 
 No coverage tool is configured.
 

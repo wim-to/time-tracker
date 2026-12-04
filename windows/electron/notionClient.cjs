@@ -5,8 +5,15 @@
 // string also works, for tests). When Notion answers 401 the token is renewed once and the call
 // is retried; when it can't be renewed, the call fails with NOT_SIGNED_IN.
 
-// Overridable for integration testing against a local mock server
-const BASE_URL = process.env.NOTION_API_BASE_URL || 'https://api.notion.com/v1';
+const { NOTION_API_URL } = require('./devSettings.cjs');
+
+// Always Notion itself, unless main.cjs points a development run at a local mock server
+// (setBaseUrl with devSettings.notionBaseUrl). This file never reads the environment.
+let baseUrl = NOTION_API_URL;
+/** Sets where the calls go. Called once at start-up; an installed app always gets Notion's own address. */
+function setBaseUrl(url) {
+  baseUrl = url || NOTION_API_URL;
+}
 const NOTION_VERSION = '2022-06-28';
 
 /**
@@ -36,7 +43,7 @@ async function notionFetch(auth, method, endpoint, body, { timeoutMs = REQUEST_T
   for (let attempt = 0; ; attempt++) {
     let response;
     try {
-      response = await fetch(`${BASE_URL}${endpoint}`, {
+      response = await fetch(`${baseUrl}${endpoint}`, {
         method,
         headers: {
           Authorization: `Bearer ${token}`,
@@ -280,6 +287,7 @@ async function getPageProperties(auth, pageId) {
 }
 
 module.exports = {
+  setBaseUrl,
   NOT_SIGNED_IN,
   TIMEOUT_MESSAGE,
   notionFetch,

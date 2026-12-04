@@ -57,7 +57,7 @@ Settings are stored by electron-store in `%APPDATA%\Time Tracker\config.json` (o
 
 #### Optional: mock Notion server
 
-`notionClient.cjs` reads `NOTION_API_BASE_URL`, so you can point the app at a local mock:
+With `npm run dev` the app reads `NOTION_API_BASE_URL`, so you can point it at a local mock. An installed app (the real one and *Time Tracker Dev*) ignores this variable and `VITE_DEV_SERVER_URL`:
 
 ```bash
 NOTION_API_BASE_URL=http://localhost:4010/v1 npm run dev

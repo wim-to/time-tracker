@@ -43,6 +43,7 @@ time-tracker-for-notion/
 │   │   ├── timerPush.cjs             Tells the worker when the active timer starts, changes or stops (for the phones), unit tested
 │   │   ├── notionTokens.cjs          The Notion sign-in encrypted at rest with safeStorage (DPAPI), unit tested
 │   │   ├── bundlePath.cjs            Safe app://bundle/ → dist/ file mapping, unit tested
+│   │   ├── devSettings.cjs           Development-only settings (mock Notion server, Vite dev server), ignored by an installed app, unit tested
 │   │   ├── preload.cjs               contextBridge → window.notionAPI
 │   │   └── notionClient.cjs          All Notion REST calls (main process only)
 │   └── src/

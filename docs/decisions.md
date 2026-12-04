@@ -1,5 +1,18 @@
 # Technical decisions
 
+## 2026-12-04: Development settings only work when the app runs from source
+
+`NOTION_API_BASE_URL` (a mock Notion server) and `VITE_DEV_SERVER_URL` (the Vite dev server) were
+read by the installed app too. Anything able to set an environment variable on the PC could then
+send the Notion sign-in to another server, or load another page in the app's window. Both are now
+honoured only when the app is not packaged (`npm run dev`); the installed app, and the installed
+*Time Tracker Dev*, always talk to `api.notion.com` and always load their own bundled files. The
+rule is in `electron/devSettings.cjs` (plain, unit tested); `notionClient.cjs` no longer reads the
+environment itself. This tightens the security setup. Nothing relied on the variables in an
+installed app: the unit tests replace `fetch`, the screenshot run starts the app from source and
+removes `VITE_DEV_SERVER_URL`, and the installer smoke test sets neither. Rejected: a separate
+switch to allow them in the Dev installer (nobody uses it, and it would be one more way in).
+
 ## 2026-12-04: The Windows app looks like Windows 11 Settings (Fluent 2)
 
 The owner approved mock-ups of the Windows app in the Fluent 2 style of the Windows 11 Settings
