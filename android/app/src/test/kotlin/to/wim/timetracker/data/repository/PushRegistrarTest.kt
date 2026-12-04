@@ -82,6 +82,19 @@ class PushRegistrarTest {
     }
 
     @Test
+    fun `an expired sign-in drops the push address without calling the server`() = runBlocking {
+        val f = Fake()
+        f.registrar.update()
+        f.notionToken = ""
+        f.registrar.signedOut("")
+        assertEquals(listOf("register push-1"), f.calls)
+        assertNull(f.stored)
+        assertEquals(1, f.deleted)
+        // The next account gets a new address; the old one, still on the server, reaches no phone.
+        assertNull(f.pushToken)
+    }
+
+    @Test
     fun `a new address is registered only while wanted`() = runBlocking {
         val f = Fake()
         f.registrar.onNewToken("push-2")

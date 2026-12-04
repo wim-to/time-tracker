@@ -234,3 +234,17 @@ Android 12+, `res/xml/backup_rules.xml` for Android 8-11, guarded by `BackupRule
 added later is never backed up by accident. The Notion sign-in is left out: it is secret, and it is
 encrypted with an Android Keystore key that can't be moved to another phone. File names are in
 `data/repository/DataFiles.kt`. Windows has no automatic backup.
+
+**One account's data never reaches another (Android).** Workspaces, presets, the active timer, the
+last used workspace and the sync timestamps belong to the Notion account that made them. Its
+workspace ID and user ID (asked from Notion's `/users/me` right after sign-in, the same pair the
+sync server files settings under) are stored with them in `notion_settings` as `account_owner`.
+When a sign-in finishes, `AccountSwitch` compares the new account with that owner before the
+sign-in is stored: the same account keeps everything (signing in again after signing out, after
+an expired sign-in, or on a new phone with restored settings); a different one first removes that
+data, the running-timer notification, the launcher shortcuts and cached Notion data, and the
+timer screen forgets what it held. Theme, language, formats and the sync switch stay. Signing out
+alone removes nothing. If Notion can't say which user signed in, only the workspace is compared,
+so settings are never thrown away on a guess. A phone that was signed in before this existed
+records its current sign-in as the owner at the next start. An expired sign-in also drops the
+phone's push address, so the previous account's timers stop arriving.

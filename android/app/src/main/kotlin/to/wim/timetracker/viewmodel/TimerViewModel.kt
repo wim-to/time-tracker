@@ -14,6 +14,7 @@ import to.wim.timetracker.data.api.stringOrNull
 import to.wim.timetracker.data.models.*
 import to.wim.timetracker.ShortcutHelper
 import to.wim.timetracker.data.models.Preset
+import to.wim.timetracker.data.repository.SessionEvent
 import to.wim.timetracker.service.TimerForegroundService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -173,6 +174,13 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                 _uiState.update { it.copy(signedIn = account != null) }
             }
         }
+        // Another Notion account signed in: what this screen still holds of the previous one
+        // (stored data is already gone, see AccountSwitch) must not be shown or acted on.
+        viewModelScope.launch {
+            session.events.collect { event ->
+                if (event is SessionEvent.SignedIn && event.accountChanged) resetForNewAccount()
+            }
+        }
         // Auto-refresh every 60s
         viewModelScope.launch {
             while (true) {
@@ -196,6 +204,26 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    private fun resetForNewAccount() {
+        tickJob?.cancel()
+        extrasJob?.cancel()
+        pendingPreset = null
+        recentlyStopped.clear()
+        recentlyStarted.clear()
+        _uiState.update { old ->
+            UiState(
+                settingsLoaded = old.settingsLoaded,
+                signedIn = old.signedIn,
+                locale = old.locale,
+                dateFormat = old.dateFormat,
+                timeFormat = old.timeFormat,
+                showNotionLink = old.showNotionLink,
+                showArchiveAction = old.showArchiveAction,
+            )
+        }
+        refreshSettings()
     }
 
     private suspend fun loadInitialState() {

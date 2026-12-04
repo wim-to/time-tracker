@@ -96,6 +96,19 @@ class NotionClient {
         throw lastError
     }
 
+    /**
+     * The Notion user who signed in with [accessToken] (GET /users/me), or null when the token is
+     * not a person's sign-in. Used to tell whether the data on this phone belongs to them.
+     */
+    suspend fun signedInUserId(accessToken: String): String? {
+        val auth = object : NotionAuth {
+            override fun token() = accessToken
+
+            override suspend fun refresh(failedToken: String): String? = null
+        }
+        return ownerUserId(fetch(auth, "GET", "/users/me"))
+    }
+
     suspend fun searchDatabases(auth: NotionAuth): List<NamedOption> {
         val results = mutableListOf<NamedOption>()
         var cursor: String? = null
@@ -344,6 +357,13 @@ class NotionClient {
         ))
     }
 
+}
+
+/** The user a sign-in belongs to, from Notion's /users/me answer. Plain, so it is unit tested. */
+internal fun ownerUserId(me: JsonObject): String? {
+    val owner = me.objOrNull("bot")?.objOrNull("owner") ?: return null
+    if (owner.stringOrNull("type") != "user") return null
+    return owner.objOrNull("user")?.stringOrNull("id")?.takeIf { it.isNotBlank() }
 }
 
 internal suspend fun Call.await(): Response = suspendCoroutine { cont ->

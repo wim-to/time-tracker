@@ -39,7 +39,8 @@ interface TokenStore {
 }
 
 sealed interface SessionEvent {
-    data class SignedIn(val workspaceName: String) : SessionEvent
+    /** [accountChanged]: another account's data was on this phone and has been removed. */
+    data class SignedIn(val workspaceName: String, val accountChanged: Boolean = false) : SessionEvent
 
     data class SignInFailed(val message: String) : SessionEvent
 
@@ -55,6 +56,10 @@ sealed interface SessionEvent {
 class NotionSession(
     private val store: TokenStore,
     private val api: AuthApi,
+    /** What on this phone belongs to an account; cleared when a different account signs in. */
+    private val accountData: AccountData? = null,
+    /** The Notion user id behind an access token, or null when Notion can't be asked. */
+    private val userIdOf: suspend (accessToken: String) -> String? = { null },
 ) : NotionAuth {
     private val _account = MutableStateFlow(store.loadSession()?.toAccount())
     val account: StateFlow<NotionAccount?> = _account.asStateFlow()
@@ -63,6 +68,13 @@ class NotionSession(
     val events: SharedFlow<SessionEvent> = _events.asSharedFlow()
 
     private val refreshMutex = Mutex()
+
+    /**
+     * The access tokens of the current sign-in: the stored one and the ones it was renewed into.
+     * A request that started under an earlier sign-in must never be retried with this one's token.
+     */
+    private val currentSignInTokens: MutableSet<String> =
+        java.util.Collections.synchronizedSet(mutableSetOf<String>()).apply { store.loadSession()?.let { add(it.accessToken) } }
 
     fun isSignedIn(): Boolean = _account.value != null
 
@@ -92,27 +104,43 @@ class NotionSession(
         }
         when (val result = api.exchange(code!!, state!!, verifier!!)) {
             is AuthResult.Success -> {
+                // Before the sign-in is stored, so nothing can sync or show the old data with it.
+                val accountChanged = accountData?.let { data ->
+                    val userId = runCatching { userIdOf(result.tokens.accessToken) }.getOrNull()
+                    AccountSwitch.onSignIn(data, AccountKey.of(result.tokens.workspaceId, userId))
+                } ?: false
                 save(result.tokens, previous = null)
-                _events.emit(SessionEvent.SignedIn(_account.value?.workspaceName.orEmpty()))
+                _events.emit(SessionEvent.SignedIn(_account.value?.workspaceName.orEmpty(), accountChanged))
             }
             is AuthResult.Refused -> _events.emit(SessionEvent.SignInFailed(result.error))
             is AuthResult.Failed -> _events.emit(SessionEvent.SignInFailed(result.message))
         }
     }
 
+    /** Marks the data on a phone that was signed in before owners were recorded as this sign-in's. */
+    suspend fun claimAccountData() {
+        val data = accountData ?: return
+        AccountSwitch.claimForCurrent(data, AccountKey.of(store.loadSession()?.workspaceId, null))
+    }
+
     fun signOut() {
         store.saveSession(null)
+        currentSignInTokens.clear()
         _account.value = null
     }
 
     /**
      * A new access token after Notion refused [failedToken], or null when the user has to sign
      * in again. Calls at the same time share one refresh; one that comes after another call
-     * already renewed the token just gets the new token.
+     * already renewed the token just gets the new token. A call that started under an earlier
+     * sign-in (signed out, or another account signed in meanwhile) gets null: it must not run
+     * again as the account that is signed in now.
      */
     override suspend fun refresh(failedToken: String): String? = refreshMutex.withLock {
         val current = store.loadSession() ?: return@withLock null
-        if (current.accessToken != failedToken) return@withLock current.accessToken
+        if (current.accessToken != failedToken) {
+            return@withLock current.accessToken.takeIf { failedToken in currentSignInTokens }
+        }
         val refreshToken = current.refreshToken
         if (refreshToken.isNullOrBlank()) {
             expire()
@@ -144,6 +172,8 @@ class NotionSession(
             workspaceName = tokens.workspaceName ?: previous?.workspaceName.orEmpty(),
             workspaceId = tokens.workspaceId ?: previous?.workspaceId,
         )
+        if (previous == null) currentSignInTokens.clear()
+        currentSignInTokens += session.accessToken
         store.saveSession(session)
         _account.value = session.toAccount()
     }

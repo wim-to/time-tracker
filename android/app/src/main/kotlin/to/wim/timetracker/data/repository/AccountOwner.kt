@@ -1,0 +1,81 @@
+package to.wim.timetracker.data.repository
+
+/**
+ * Which Notion account something on this phone belongs to: the Notion workspace and the user in
+ * it, the same pair the sign-in server files synced settings under. The user is null when Notion
+ * could not be asked (offline right after sign-in, or a sign-in from before this was recorded).
+ */
+data class AccountKey(val workspaceId: String, val userId: String?) {
+    /**
+     * False only when the two are known to differ. An unknown user counts as the same one, so a
+     * hiccup while asking Notion never throws away the settings of the person who signs in again.
+     */
+    fun sameAccountAs(other: AccountKey): Boolean =
+        workspaceId == other.workspaceId && (userId == null || other.userId == null || userId == other.userId)
+
+    fun encode(): String = "$workspaceId:${userId.orEmpty()}"
+
+    companion object {
+        /** Null when the workspace is unknown: then nothing can be compared. */
+        fun of(workspaceId: String?, userId: String?): AccountKey? =
+            workspaceId?.takeIf { it.isNotBlank() }?.let { AccountKey(it, userId?.takeIf(String::isNotBlank)) }
+
+        fun decode(stored: String?): AccountKey? {
+            val parts = stored?.split(":", limit = 2) ?: return null
+            return of(parts[0], parts.getOrNull(1))
+        }
+    }
+}
+
+/**
+ * Everything on this phone that belongs to one Notion account: workspaces with their presets and
+ * field settings, the active timer and its notification, the last used workspace, the sync
+ * timestamps, launcher shortcuts and cached Notion data. TimeTrackerApp implements it; tests use
+ * a fake.
+ */
+interface AccountData {
+    /** The account the stored data belongs to, or null when that was never recorded. */
+    suspend fun owner(): AccountKey?
+
+    suspend fun setOwner(key: AccountKey)
+
+    /** Removes all of it. Preferences that say nothing about an account (theme, language) stay. */
+    suspend fun clear()
+}
+
+object AccountSwitch {
+    /**
+     * Called with the account that just signed in, before its sign-in is stored. Data left by
+     * another account is removed, so it is never shown to, or synced into, the new one. The same
+     * account signing in again (after signing out, an expired sign-in, or on a new phone with
+     * restored settings) keeps everything. Returns true when data was removed.
+     */
+    suspend fun onSignIn(data: AccountData, signedIn: AccountKey?): Boolean {
+        signedIn ?: return false
+        val owner = data.owner()
+        return when {
+            owner == null -> {
+                data.setOwner(signedIn)
+                false
+            }
+            owner.sameAccountAs(signedIn) -> {
+                // Keep whichever knows the user.
+                if (signedIn.userId != null && owner != signedIn) data.setOwner(signedIn)
+                false
+            }
+            else -> {
+                data.clear()
+                data.setOwner(signedIn)
+                true
+            }
+        }
+    }
+
+    /**
+     * For a phone already signed in when this was introduced: the data there belongs to that
+     * sign-in.
+     */
+    suspend fun claimForCurrent(data: AccountData, current: AccountKey?) {
+        if (current != null && data.owner() == null) data.setOwner(current)
+    }
+}

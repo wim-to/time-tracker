@@ -506,4 +506,15 @@ A check of every app that works with accounts, after one account's data showed u
 - **If Notion can't be asked, the sign-in fails.** Going on without knowing could mix two accounts.
 - **Requests belong to their sign-in.** A request still under way across a sign-out or new sign-in used to be retried with the new sign-in's token (so the first account's settings could be stored under the second). It now ends as "not signed in"; the UI also ignores late answers for the previous account.
 - This PC's preferences (theme, language, formats, window options, sync on or off) are not the account's and stay.
-- The Android app is checked separately.
+- The Android app has its own entry below.
+
+## Android: another Notion account never gets the previous one's data (2026-12-04)
+
+Signing out kept the workspaces, presets, active timer and sync timestamps on the phone, and signing in did not look at who signed in. A different Notion account then saw the previous account's workspaces and running timer, its settings could be uploaded into the new account's synced settings (when that account had none, or older ones), and the Stop button of a notification left behind would write to the old entry with the new sign-in. The same happened with settings restored from Android's backup.
+
+- **The data has an owner.** The Notion workspace ID and user ID are stored next to it (`account_owner` in `notion_settings`, so it travels with the backup). The user ID comes from Notion's `GET /users/me` right after sign-in: one more call to `api.notion.com`, no new destination. The sign-in server's answer only has the workspace.
+- **Checked when a sign-in finishes, before it is stored** (`AccountSwitch`, called from `NotionSession.completeSignIn`): same account → keep everything; different account → remove the account's data, the notification, shortcuts and caches first.
+- **Signing out still removes nothing.** People sign in again to choose other pages or after an expired sign-in, and with sync off the workspaces exist only on the phone. Rejected: wiping on sign-out.
+- **In doubt, keep.** When Notion can't be asked for the user, only the workspace is compared. Rejected: failing the sign-in, or wiping, on a network hiccup.
+- **A request never changes account.** A Notion call that started under an earlier sign-in and is refused is not retried with the token of the account that is signed in now (`NotionSession.refresh` only hands the new token to calls of the same sign-in).
+- **Not covered:** data left on a phone by an earlier account before this version can't be told apart and is taken as the current account's. The Windows app got its own fix for the same gap.

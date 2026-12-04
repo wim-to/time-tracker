@@ -48,6 +48,7 @@ class SettingsRepository(private val context: Context) : TokenStore {
     private val SYNC_ENABLED_KEY = booleanPreferencesKey("sync_enabled")
     private val SETTINGS_UPDATED_AT_KEY = stringPreferencesKey("settings_updated_at")
     private val LAST_SYNCED_UPDATED_AT_KEY = stringPreferencesKey("last_synced_updated_at")
+    private val ACCOUNT_OWNER_KEY = stringPreferencesKey("account_owner")
 
     private val encryptedPrefs: SharedPreferences by lazy {
         runCatching {
@@ -127,6 +128,28 @@ class SettingsRepository(private val context: Context) : TokenStore {
     /** Deletes an API key saved by a version before "Sign in with Notion". */
     fun removeLegacyApiKey() {
         if (encryptedPrefs.contains(LEGACY_API_KEY)) encryptedPrefs.edit().remove(LEGACY_API_KEY).apply()
+    }
+
+    // ---- Which Notion account the stored data belongs to (AccountData) ----
+    // Backed up with the data it describes, so settings restored on a new phone are only kept
+    // for the account they came from.
+
+    suspend fun getAccountOwner(): AccountKey? = AccountKey.decode(context.dataStore.data.first()[ACCOUNT_OWNER_KEY])
+
+    suspend fun saveAccountOwner(key: AccountKey) {
+        context.dataStore.edit { prefs -> prefs[ACCOUNT_OWNER_KEY] = key.encode() }
+    }
+
+    /** Removes what belongs to a Notion account. Theme, language, formats and the sync switch stay. */
+    suspend fun clearAccountData() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(WORKSPACES_KEY)
+            prefs.remove(LAST_WORKSPACE_KEY)
+            prefs.remove(ACTIVE_TIMER_KEY)
+            prefs.remove(SETTINGS_UPDATED_AT_KEY)
+            prefs.remove(LAST_SYNCED_UPDATED_AT_KEY)
+            prefs.remove(ACCOUNT_OWNER_KEY)
+        }
     }
 
     val workspacesFlow: Flow<List<Workspace>> = context.dataStore.data.map { prefs ->

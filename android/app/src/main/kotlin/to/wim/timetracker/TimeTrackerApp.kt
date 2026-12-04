@@ -1,6 +1,11 @@
 package to.wim.timetracker
 
 import android.app.Application
+import android.content.Intent
+import to.wim.timetracker.data.api.NotionClient
+import to.wim.timetracker.data.repository.AccountData
+import to.wim.timetracker.data.repository.AccountKey
+import to.wim.timetracker.service.TimerForegroundService
 import to.wim.timetracker.data.api.AuthClient
 import to.wim.timetracker.data.api.DeviceClient
 import to.wim.timetracker.data.api.SyncClient
@@ -31,8 +36,14 @@ class TimeTrackerApp : Application() {
         super.onCreate()
         settingsRepository = SettingsRepository(this)
         settingsRepository.removeLegacyApiKey()
-        notionSession = NotionSession(settingsRepository, AuthClient())
-        notionRepository = NotionRepository(notionSession)
+        val notionClient = NotionClient()
+        notionSession = NotionSession(
+            settingsRepository,
+            AuthClient(),
+            accountData = LocalAccountData(),
+            userIdOf = { accessToken -> notionClient.signedInUserId(accessToken) },
+        )
+        notionRepository = NotionRepository(notionSession, notionClient)
         settingsSyncer = SettingsSyncer(settingsRepository, notionRepository, SyncClient(notionSession))
         pushRegistrar = PushRegistrar(
             wanted = { notionSession.isSignedIn() && settingsRepository.isSyncEnabled() },
@@ -44,7 +55,32 @@ class TimeTrackerApp : Application() {
         // Timers started on Windows show here: register this phone now and after each sign-in.
         updatePushRegistration()
         appScope.launch {
-            notionSession.events.collect { if (it is SessionEvent.SignedIn) updatePushRegistration() }
+            notionSession.events.collect { event ->
+                when (event) {
+                    is SessionEvent.SignedIn -> updatePushRegistration()
+                    // The sign-in is gone, so the server can't be told. Dropping the push address
+                    // makes sure a timer of this account no longer reaches the phone when
+                    // someone else signs in next.
+                    SessionEvent.Expired -> runCatching { pushRegistrar.signedOut("") }
+                    is SessionEvent.SignInFailed -> Unit
+                }
+            }
+        }
+        appScope.launch { runCatching { notionSession.claimAccountData() } }
+    }
+
+    /** What on this phone belongs to the signed-in Notion account (see AccountSwitch). */
+    private inner class LocalAccountData : AccountData {
+        override suspend fun owner(): AccountKey? = settingsRepository.getAccountOwner()
+
+        override suspend fun setOwner(key: AccountKey) = settingsRepository.saveAccountOwner(key)
+
+        override suspend fun clear() {
+            settingsRepository.clearAccountData()
+            notionRepository.invalidateMetadataCache()
+            // The running-timer notification, whose Stop button would write to the old entry.
+            stopService(Intent(this@TimeTrackerApp, TimerForegroundService::class.java))
+            ShortcutHelper.updateShortcuts(this@TimeTrackerApp, emptyList())
         }
     }
 

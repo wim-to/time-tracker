@@ -100,7 +100,7 @@ time-tracker-for-notion/
             │   ├── data/
             │   │   ├── api/                  NotionClient (HTTP), AuthClient (sign-in server, PKCE), SyncClient (settings sync), DeviceClient (push registration), NotionJson (JSON helpers), SyncPayloadJson (sync payload)
             │   │   ├── models/Models.kt      Workspace, PropertyMap, Preset, ActiveTimer, SyncPayload, … (plus ShortcutIconColor: launcher shortcut colour)
-            │   │   └── repository/           SettingsRepository, NotionRepository, NotionSession (sign-in, token renewal), SettingsSyncer + SyncDecision (settings sync), PushRegistrar + RemoteTimer (timer notifications from Windows)
+            │   │   └── repository/           SettingsRepository, NotionRepository, NotionSession (sign-in, token renewal), SettingsSyncer + SyncDecision (settings sync), PushRegistrar + RemoteTimer (timer notifications from Windows), AccountOwner (AccountSwitch: data of one Notion account is removed when another signs in)
             │   ├── service/
             │   │   ├── TimerForegroundService.kt
             │   │   └── TimerPushService.kt   Firebase messages: a timer from Windows shows its notification here
