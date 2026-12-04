@@ -57,7 +57,7 @@ Settings are stored by electron-store in `%APPDATA%\Time Tracker\config.json` (o
 
 #### Optional: mock Notion server
 
-`notionClient.cjs` reads `NOTION_API_BASE_URL`, so you can point the app at a local mock:
+With `npm run dev` the app reads `NOTION_API_BASE_URL`, so you can point it at a local mock. An installed app (the real one and *Time Tracker Dev*) ignores this variable and `VITE_DEV_SERVER_URL`:
 
 ```bash
 NOTION_API_BASE_URL=http://localhost:4010/v1 npm run dev
@@ -90,7 +90,7 @@ Use `gradlew.bat` on Windows. Android Studio writes `local.properties` with the 
 ## Release builds (CI)
 
 `.github/workflows/ci.yml` checks every pull request and every push to `main` (an outdated run of the same pull request is cancelled):
-- **Windows checks** (Linux): lint, unit tests, renderer build, and an audit of the packages that ship in the app.
+- **Windows checks** (Linux): lint, unit tests, renderer build, and a vulnerability check of the packages that ship in the app and of every other package ([testing.md](testing.md#vulnerability-check-ci)).
 - **Windows build** (Windows): builds the Dev installer, installs it silently, starts it, checks its window, uninstalls it, and attaches the installer to the run (**Checks → CI → Artifacts**).
 - **Android**: release-script tests, unit tests, lint (errors fail), debug and release builds, and `TimeTracker-<version>-debug.apk` attached to the run. It installs as *Time Tracker Dev* next to the real app. Test and lint reports are attached too.
 

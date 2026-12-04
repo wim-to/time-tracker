@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useStore, fetchExtraFieldDefs, setPendingEditsFlusher } from '../store/useStore.js';
+import { useStore, fetchExtraFieldDefs, setPendingEditsFlusher, setPendingEditsReader } from '../store/useStore.js';
 import { formatHHMM, formatElapsed, formatDateStr, formatTimeStr, parseTimeStr, addDays } from '../lib/format.js';
 import { t } from '../lib/i18n.js';
 import { buildPropertyValue, emptyValueFor, inputValuesFor } from '../lib/notionValues.js';
@@ -453,8 +453,8 @@ function RunningView({
   const extraValues = useStore((s) => s.extraValues);
   const selectedProjectId = useStore((s) => s.selectedProjectId);
   const updateTimerDetails = useStore((s) => s.updateTimerDetails);
-  const addToast = useStore((s) => s.addToast);
   const stopTimer = useStore((s) => s.stopTimer);
+  const checkRequiredBeforeStop = useStore((s) => s.checkRequiredBeforeStop);
   const updateStartTime = useStore((s) => s.updateStartTime);
   const workspaces = useStore((s) => s.workspaces);
   const signedIn = useStore((s) => !!s.notionAccount);
@@ -609,21 +609,17 @@ function RunningView({
   flushPendingEditsRef.current = flushPendingEdits;
   useEffect(() => {
     setPendingEditsFlusher(() => flushPendingEditsRef.current());
-    return () => setPendingEditsFlusher(null);
+    // What is on screen, for the store's required-field check before stopping.
+    setPendingEditsReader(() => ({ description: localDescRef.current, extraValues: localExtrasRef.current }));
+    return () => {
+      setPendingEditsFlusher(null);
+      setPendingEditsReader(null);
+    };
   }, []);
 
   const handleStop = async (manualEnd = null) => {
-    if (descriptionMissing) {
-      addToast({ type: 'error', message: t('toastDescriptionBeforeStopping') });
-      return;
-    }
-    const missingRequired = extraFieldDefs.some(
-      (def) => def.required && buildPropertyValue(def.type, localExtras[def.name]) === null
-    );
-    if (missingRequired) {
-      addToast({ type: 'error', message: t('toastRequiredBeforeStopping') });
-      return;
-    }
+    // The same check as the tray's "Stop timer" and "Stop and start new" (in the store).
+    if (!checkRequiredBeforeStop()) return;
     if (!(await flushPendingEdits())) return;
     stopTimer(manualEnd);
   };

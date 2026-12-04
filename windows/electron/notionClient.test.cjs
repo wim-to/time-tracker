@@ -1,6 +1,6 @@
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { notionFetch, NOT_SIGNED_IN, TIMEOUT_MESSAGE } = require('./notionClient.cjs');
+const { notionFetch, setBaseUrl, NOT_SIGNED_IN, TIMEOUT_MESSAGE } = require('./notionClient.cjs');
 
 // Replaces global fetch with a queue of answers, and records the Authorization headers sent.
 let realFetch;
@@ -81,4 +81,33 @@ test('every request carries a time limit', async () => {
   };
   await notionFetch(auth('tok', null), 'GET', '/users/me');
   assert.ok(signal instanceof AbortSignal);
+});
+
+test('calls go to Notion itself whatever the environment says, unless a development run sets another address', async () => {
+  const urls = [];
+  const record = () => {
+    globalThis.fetch = async (url) => {
+      urls.push(url);
+      return new Response('{}', { status: 200 });
+    };
+  };
+  const before = process.env.NOTION_API_BASE_URL;
+  process.env.NOTION_API_BASE_URL = 'http://localhost:4010/v1';
+  try {
+    record();
+    await notionFetch('token', 'GET', '/users/me');
+    setBaseUrl('http://localhost:4010/v1');
+    await notionFetch('token', 'GET', '/users/me');
+    setBaseUrl(null);
+    await notionFetch('token', 'GET', '/users/me');
+  } finally {
+    setBaseUrl(null);
+    if (before === undefined) delete process.env.NOTION_API_BASE_URL;
+    else process.env.NOTION_API_BASE_URL = before;
+  }
+  assert.deepEqual(urls, [
+    'https://api.notion.com/v1/users/me',
+    'http://localhost:4010/v1/users/me',
+    'https://api.notion.com/v1/users/me',
+  ]);
 });

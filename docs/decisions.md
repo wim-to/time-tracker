@@ -1,5 +1,48 @@
 # Technical decisions
 
+## 2026-12-04: The vulnerability check in CI covers every package of the Windows app
+
+CI ran `npm audit --omit=dev`, which only looks at the packages that ship inside the app. Electron,
+React and zustand are development dependencies (electron-builder needs Electron there, and Vite
+bundles the other two), so a vulnerable Electron would not have failed the check. A second step,
+`npm run audit:all` (`windows/scripts/audit.mjs`), now checks the whole tree and fails on any high
+or critical advisory. The first step stays as it was.
+
+Clean-up first: `npm audit fix` (without `--force`) took the findings from 10 (1 critical, 1 high,
+8 moderate) to 7 (1 high, 6 moderate); only `package-lock.json` changed. What remains cannot be
+fixed without breaking something:
+
+- **`tar` 7.5.24, high** (18 advisories, fixed in tar 8). electron-builder (`app-builder-lib`,
+  `node-gyp`) still asks for tar 7. tar runs while the installer is built, on archives
+  electron-builder downloads itself, and is not part of the installed app. These 18 advisory ids
+  are the only exceptions in `scripts/audit.mjs`. **Remove them when electron-builder accepts
+  tar 8.** Once an excepted advisory is gone, the run shows the warning "Audit exception no longer
+  needed" with the ids to remove. It does not fail: a leftover exception is no risk and would
+  turn unrelated pull requests red.
+- **`minimatch`, moderate** (6 findings, all inside electron-builder). The only fix npm offers is
+  `--force`, which would put electron-builder back to version 24. Moderate findings don't fail
+  the check.
+
+No new package: the script uses Node.js only. Rejected: a plain `npm audit --audit-level=high` on
+the whole tree (fails on tar today, and would stay red until electron-builder moves);
+`npm audit fix --force` (a breaking downgrade of electron-builder); excepting the whole `tar`
+package (a new tar advisory would then pass unseen); moving Electron to `dependencies`
+(electron-builder refuses that). The worker's CI job has no vulnerability check at all; that is
+left as it is here.
+
+## 2026-12-04: Development settings only work when the app runs from source
+
+`NOTION_API_BASE_URL` (a mock Notion server) and `VITE_DEV_SERVER_URL` (the Vite dev server) were
+read by the installed app too. Anything able to set an environment variable on the PC could then
+send the Notion sign-in to another server, or load another page in the app's window. Both are now
+honoured only when the app is not packaged (`npm run dev`); the installed app, and the installed
+*Time Tracker Dev*, always talk to `api.notion.com` and always load their own bundled files. The
+rule is in `electron/devSettings.cjs` (plain, unit tested); `notionClient.cjs` no longer reads the
+environment itself. This tightens the security setup. Nothing relied on the variables in an
+installed app: the unit tests replace `fetch`, the screenshot run starts the app from source and
+removes `VITE_DEV_SERVER_URL`, and the installer smoke test sets neither. Rejected: a separate
+switch to allow them in the Dev installer (nobody uses it, and it would be one more way in).
+
 ## 2026-12-04: The Windows app looks like Windows 11 Settings (Fluent 2)
 
 The owner approved mock-ups of the Windows app in the Fluent 2 style of the Windows 11 Settings

@@ -55,6 +55,11 @@ jobs:
       - name: Audit the dependencies that ship in the app
         run: npm audit --omit=dev --audit-level=high
 
+      # Also Electron, React and the build tools (devDependencies). Fails on any high or critical
+      # advisory that is not on the list of exceptions in windows/scripts/audit.mjs.
+      - name: Audit every dependency
+        run: npm run audit:all
+
   # Builds the "Time Tracker Dev" installer, which installs next to the real app with
   # its own settings, and checks on a real Windows machine that it installs, starts and uninstalls.
   windows-installer:

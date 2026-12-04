@@ -14,6 +14,11 @@ const { resolveDataFolder } = require('./dataFolder.cjs');
 const { updatesEnabled, createUpdater } = require('./updater.cjs');
 const valid = require('./ipcValidation.cjs');
 const { presetMenuLabel } = require('./trayMenu.cjs');
+const { notionBaseUrl, devServerUrl } = require('./devSettings.cjs');
+
+// Development only (`npm run dev`); an installed app ignores both variables (devSettings.cjs).
+const DEV_SERVER_URL = devServerUrl({ isPackaged: app.isPackaged, env: process.env });
+notion.setBaseUrl(notionBaseUrl({ isPackaged: app.isPackaged, env: process.env }));
 
 // Before anything reads or writes the settings folder: carry over the folder from when the
 // app was called "Time Tracker for Notion" (dataFolder.cjs).
@@ -145,8 +150,7 @@ protocol.registerSchemesAsPrivileged([
 function isAppUrl(url) {
   if (typeof url !== 'string') return false;
   if (url.startsWith(`${APP_ORIGIN}/`)) return true;
-  const devServer = process.env.VITE_DEV_SERVER_URL;
-  return !app.isPackaged && !!devServer && url.startsWith(devServer);
+  return !!DEV_SERVER_URL && url.startsWith(DEV_SERVER_URL);
 }
 
 // Every IPC message must come from the app's own page (Electron security checklist).
@@ -274,8 +278,8 @@ function createWindow() {
   const accent = accentColor();
   if (accent) query.accent = accent;
 
-  if (process.env.VITE_DEV_SERVER_URL) {
-    const url = new URL(process.env.VITE_DEV_SERVER_URL);
+  if (DEV_SERVER_URL) {
+    const url = new URL(DEV_SERVER_URL);
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
     mainWindow.loadURL(url.toString());
   } else {

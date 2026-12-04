@@ -10,6 +10,7 @@ npm ci
 npm test            # node --test, unit tests in src/ and electron/
 npm run lint        # ESLint
 npm run check       # lint + unit tests + build
+npm run audit:all   # known vulnerabilities in every dependency (needs the internet)
 ```
 
 The tests import only pure modules and the Zustand store with a stubbed `window.notionAPI`, so they run without Electron. On a fresh checkout, `npm install --ignore-scripts` is enough and skips downloading the Electron binary.
@@ -82,9 +83,30 @@ The emulator on GitHub's runners is slow and sometimes stalls. When a check fail
 screenshot first: a screen that was still loading is a timing problem in the script (give
 `check_text` more seconds), not a bug in the app.
 
+## Vulnerability check (CI)
+
+"Windows checks" looks for known vulnerabilities in the Windows app's packages in two steps:
+
+1. `npm audit --omit=dev --audit-level=high`: the packages that ship inside the app.
+2. `npm run audit:all` (`windows/scripts/audit.mjs`): every package, also Electron, React, zustand
+   and the build tools, which are development dependencies and which step 1 leaves out. It fails
+   on any **high or critical** advisory that is not on the list of exceptions in that script.
+   Moderate findings don't fail it (today: six, all `minimatch` inside electron-builder, fixable
+   only with a breaking `npm audit fix --force`).
+
+An exception names one advisory (its `GHSA-…` id) of one package, with the reason and when it
+ends. Another advisory for the same package still fails. An exception that no longer matches
+anything does not fail the step: the run shows the warning "Audit exception no longer needed" with
+the ids to remove from `windows/scripts/audit.mjs`. The step also fails when npm gives no usable
+answer. The only exceptions today
+are the advisories of `tar` 7, which electron-builder uses while building the installer (fixed in
+tar 8, which electron-builder does not accept yet). When the step fails: run `npm audit fix` in
+`windows/` (never `--force`) and push the changed `package-lock.json`. The rule is in
+`scripts/audit-lib.mjs`, unit tested in `scripts/audit-lib.test.mjs`.
+
 ## What is covered
 
-All tests are unit tests. Windows: 139 tests across 22 files, among them:
+All tests are unit tests. Windows: 182 tests across 26 files, among them:
 
 | File | Covers |
 |---|---|
@@ -168,7 +190,7 @@ switches (the Electron fuses) block the debugging port by design.
 - **Cross-app compatibility is tested where it can break silently.** For example, preset values synced from Android must parse in the Windows app.
 - **Regression tests for the store** pin down bugs that lost data or duplicated work: a cleared timer after a failed query, and double initialisation.
 - **Security-relevant main-process logic is split into Electron-free modules** (`apiKey.cjs`, `bundlePath.cjs`) so it can be unit tested.
-- **Not covered by unit tests:** the rest of the Electron main process (the installer smoke test only checks that it starts), `notionClient.cjs`, React views, and the Android app beyond the sync payload (Android lint checks API use, translations and accessibility). These are verified manually, and the `NOTION_API_BASE_URL` override exists to point the desktop app at a mock Notion server for that purpose.
+- **Not covered by unit tests:** the rest of the Electron main process (the installer smoke test only checks that it starts), `notionClient.cjs`, React views, and the Android app beyond the sync payload (Android lint checks API use, translations and accessibility). These are verified manually, and the `NOTION_API_BASE_URL` override exists to point the desktop app at a mock Notion server for that purpose (with `npm run dev` only; an installed app ignores it, `electron/devSettings.cjs`).
 
 No coverage tool is configured.
 

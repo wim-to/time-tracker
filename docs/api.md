@@ -10,7 +10,7 @@ The project exposes no HTTP API of its own. These are the interfaces it depends 
 
 ## 1. Notion REST API calls
 
-- **Base URL:** `https://api.notion.com/v1`. On Windows it can be overridden with `NOTION_API_BASE_URL`.
+- **Base URL:** `https://api.notion.com/v1`. On Windows it can be overridden with `NOTION_API_BASE_URL`, only when the app runs from source (`npm run dev`); an installed app ignores it.
 - **Headers:** `Authorization: Bearer <token>`, `Notion-Version: 2022-06-28`, `Content-Type: application/json`.
 - **Implementations:** `windows/electron/notionClient.cjs` and `android/…/data/api/NotionClient.kt`. They are equivalent.
 
