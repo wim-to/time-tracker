@@ -40,7 +40,14 @@ Details of each finding (what happens, how it is reached, evidence) are in `docs
 
 # Visual pass
 
-Not done yet.
+Windows (17 screenshots from the Screenshots workflow on `main`) and Android (45 emulator screenshots on `main`).
+
+| id | what | severity | status |
+| --- | --- | --- | --- |
+| TV-1 | Windows screenshots in dark theme were white with white text. Not an app bug: Windows paints Mica behind the transparent page and a screenshot holds the page alone. The screenshot tool now fills that part with the colour Windows uses without Mica. | Medium | FIXED (tool) |
+| T1 | Android: right after choosing Dutch, two screenshots still show English before the screen redraws. Probably timing of the capture. | Low | SUSPECTED, OPEN |
+
+Looked at and fine on Android: light, dark, landscape, largest text, the Add workspace form with the keyboard open. Not judged: every signed-in screen (timer, entries, presets), on both platforms.
 
 # Verified sound
 
