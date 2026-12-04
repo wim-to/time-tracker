@@ -359,6 +359,12 @@ class NotionClient {
 
 }
 
+/** The start of the entry's date in a page's `properties`, as Notion wrote it; null when it has none. Plain, so it is unit tested. */
+internal fun dateStartOf(properties: JsonObject, dateProp: String): String? {
+    if (dateProp.isBlank()) return null
+    return properties.objOrNull(dateProp)?.objOrNull("date")?.stringOrNull("start")
+}
+
 /** The user a sign-in belongs to, from Notion's /users/me answer. Plain, so it is unit tested. */
 internal fun ownerUserId(me: JsonObject): String? {
     val owner = me.objOrNull("bot")?.objOrNull("owner") ?: return null

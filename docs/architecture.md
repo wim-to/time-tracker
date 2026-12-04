@@ -80,9 +80,11 @@ The two codebases share no code. They agree on Notion page shapes and the sync p
 
 ### Stop
 
-1. Pending edits are flushed first.
-2. `PATCH /pages/{id}` sets the date `{start, end}` and the *done* status.
-3. If the call fails, the timer is kept locally and the error is shown, so a timer is never lost offline. On Android the notification switches to a failed state and **Stop** can be retried.
+1. The required description and extra fields are checked. While one is empty the entry keeps running and a message says what to fill in. Every way of stopping asks the same rule: `stopBlockedReason` in `windows/src/store/useStore.js` (Stop, the tray, "Stop and start new") and `data/repository/StopRequirements.kt` (Stop, "Stop and start new", the notification). On Android the notification's **Stop** then opens the app on the running timer instead of stopping: `TimerForegroundService` reads the stored timer and workspace, and gives the button an activity intent while something is missing (a service started from a notification button may not open a screen on Android 12 and later). The app reads the entry from Notion again (the stored copy of a timer started on Windows has no extra fields), shows the message, or stops when nothing is missing after all.
+2. Pending edits are flushed.
+3. The entry's start is read again from Notion (`GET /pages/{id}`). A start in another minute than the one held locally was changed on another device or in Notion, and is the one the stop uses; when the read fails the local start is used. The rule is shared: `src/lib/stopStart.js` and `data/repository/StopStart.kt`.
+4. `PATCH /pages/{id}` sets the date `{start, end}` and the *done* status.
+5. If the call fails, the timer is kept locally and the error is shown, so a timer is never lost offline. On Android the notification switches to a failed state and **Stop** can be retried.
 
 ### 60-second refresh loop (both apps)
 

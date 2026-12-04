@@ -13,7 +13,12 @@ import to.wim.timetracker.TimeTrackerApp
 import to.wim.timetracker.R
 import to.wim.timetracker.data.models.ActiveTimer
 import to.wim.timetracker.data.models.PropertyMap
+import to.wim.timetracker.data.models.Workspace
+import to.wim.timetracker.data.repository.StopRequirements
+import to.wim.timetracker.data.repository.StopStart
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 
 class TimerForegroundService : Service() {
@@ -25,6 +30,8 @@ class TimerForegroundService : Service() {
         const val ACTION_STOP = "ACTION_STOP_TIMER"
         const val ACTION_SYNC_TIMERS = "ACTION_SYNC_TIMERS"
         const val ACTION_TIMER_STOPPED = "to.wim.timetracker.TIMER_STOPPED"
+        /** Opens the app from the notification's Stop while something required is missing. */
+        const val ACTION_STOP_IN_APP = "to.wim.timetracker.STOP_IN_APP"
         const val EXTRA_PAGE_ID = "extra_page_id"
         const val EXTRA_ROUNDED_START = "extra_rounded_start"
         const val EXTRA_RAW_START = "extra_raw_start"
@@ -71,6 +78,31 @@ class TimerForegroundService : Service() {
     private var startMillis: Long = 0L
     /** Set when a Stop from the notification could not reach Notion. */
     private var stopFailed: Boolean = false
+    /** Set when a Stop from the notification was refused: a required description or field is empty. */
+    private var stopRefused: Boolean = false
+
+    // The timer and workspaces as stored on the phone, kept up to date while the service
+    // lives. They say whether the notification's Stop may stop the entry (StopRequirements).
+    private var storedTimer: ActiveTimer? = null
+    private var storedWorkspaces: List<Workspace> = emptyList()
+
+    private fun watchStopRequirements() {
+        val repo = (application as? TimeTrackerApp)?.settingsRepository ?: return
+        serviceScope.launch {
+            combine(repo.activeTimerFlow, repo.workspacesFlow) { timer, workspaces -> timer to workspaces }
+                .catch { e -> android.util.Log.w("TimerForegroundService", "Could not read the stored timer", e) }
+                .collect { (timer, workspaces) ->
+                    storedTimer = timer
+                    storedWorkspaces = workspaces
+                }
+        }
+    }
+
+    /** What the shown timer still needs before it may be stopped, or null (also when unknown). */
+    private fun stopBlockedReason(): String? {
+        val timer = storedTimer?.takeIf { it.notionPageId == pageId } ?: return null
+        return StopRequirements.blockedReason(timer, storedWorkspaces)
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -100,6 +132,7 @@ class TimerForegroundService : Service() {
         super.onCreate()
         refreshLocalisedContext()
         createNotificationChannel()
+        watchStopRequirements()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -120,6 +153,7 @@ class TimerForegroundService : Service() {
                     timeEntryStatusDone = intent.getStringExtra(EXTRA_STATUS_DONE) ?: ""
                 )
 
+                stopRefused = false
                 val rawStart = intent.getStringExtra(EXTRA_RAW_START) ?: ""
                 // A start the app can't read (a date without a time, set by hand in Notion) must not
                 // crash the service, which would then crash again on every launch.
@@ -175,11 +209,37 @@ class TimerForegroundService : Service() {
     private fun handleStop() {
         handler.removeCallbacks(ticker)
         stopFailed = false
+        stopRefused = false
         serviceScope.launch {
             val app = application as TimeTrackerApp
             if (pageId.isNotBlank()) {
+                // The Stop button opens the app while something required is missing, but the
+                // notification on screen can be a moment behind: check what is stored now.
+                val stored = runCatching { app.settingsRepository.getActiveTimer() }.getOrNull()
+                    ?.takeIf { it.notionPageId == pageId }
+                val workspaces = runCatching { app.settingsRepository.getWorkspaces() }.getOrDefault(emptyList())
+                if (stored != null && StopRequirements.blockedReason(stored, workspaces) != null) {
+                    // The entry keeps running; the notification says what to fill in and its
+                    // Stop now opens the app.
+                    storedTimer = stored
+                    storedWorkspaces = workspaces
+                    stopRefused = true
+                    val elapsed = (System.currentTimeMillis() - startMillis) / 1000L
+                    startForegroundCompat(buildNotification(elapsed.coerceAtLeast(0L)))
+                    handler.removeCallbacks(ticker)
+                    handler.post(ticker)
+                    return@launch
+                }
+
+                // The start may have been changed on another device or in Notion: read it
+                // again, so the stop doesn't put the old one back (same as the Stop button).
+                val dateProp = propertyMap.timeEntryDateProp
+                val notionStart = if (dateProp.isBlank()) null else {
+                    runCatching { app.notionRepository.fetchEntryStart(pageId, dateProp) }.getOrNull()
+                }
+
                 val rounding = roundingMinutes
-                val rawStartMs = startMillis
+                val rawStartMs = StopStart.resolve(startMillis, notionStart)
                 val startMs = if (rounding == 0) rawStartMs else roundToNearest(rawStartMs, rounding)
                 val nowMs = System.currentTimeMillis()
                 val endMs = if (rounding == 0) nowMs
@@ -244,10 +304,14 @@ class TimerForegroundService : Service() {
         val contentTitle = if (description.isNotBlank())
             "⏱ $workspaceName – $description" else "⏱ $workspaceName"
         val elapsedStr = formatElapsed(elapsedSecs)
-        val contentText = if (stopFailed) {
-            "$elapsedStr · ${localised.getString(R.string.error_stop_from_notification_failed)}"
-        } else {
-            elapsedStr
+        val blockedReason = stopBlockedReason()
+        val contentText = when {
+            stopFailed -> "$elapsedStr · ${localised.getString(R.string.error_stop_from_notification_failed)}"
+            stopRefused && blockedReason == StopRequirements.DESCRIPTION ->
+                "$elapsedStr · ${localised.getString(R.string.toast_description_before_stopping)}"
+            stopRefused && blockedReason != null ->
+                "$elapsedStr · ${localised.getString(R.string.toast_required_before_stopping)}"
+            else -> elapsedStr
         }
 
         val openIntent = PendingIntent.getActivity(
@@ -256,11 +320,26 @@ class TimerForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val stopIntent = PendingIntent.getService(
-            this, 1,
-            Intent(this, TimerForegroundService::class.java).apply { action = ACTION_STOP },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        // While a required description or field is empty, Stop opens the app on the running
+        // timer, which says what to fill in, instead of stopping (as the Windows app refuses
+        // to stop). It has to be decided here: a service started from a notification button
+        // may not open a screen itself (Android 12 and later).
+        val stopIntent = if (blockedReason != null) {
+            PendingIntent.getActivity(
+                this, 2,
+                Intent(this, MainActivity::class.java).apply {
+                    action = ACTION_STOP_IN_APP
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        } else {
+            PendingIntent.getService(
+                this, 1,
+                Intent(this, TimerForegroundService::class.java).apply { action = ACTION_STOP },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
 
         val stopAction = NotificationCompat.Action.Builder(
             R.drawable.ic_notification,

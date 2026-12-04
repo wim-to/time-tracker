@@ -15,6 +15,8 @@ import to.wim.timetracker.data.models.*
 import to.wim.timetracker.ShortcutHelper
 import to.wim.timetracker.data.models.Preset
 import to.wim.timetracker.data.repository.SessionEvent
+import to.wim.timetracker.data.repository.StopRequirements
+import to.wim.timetracker.data.repository.StopStart
 import to.wim.timetracker.service.TimerForegroundService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -767,8 +770,16 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         val workspace = _uiState.value.workspaces.firstOrNull { it.id == timer.workspaceId }
         val rounding = workspace?.roundingMinutes ?: 15
 
+        // The start may have been changed on another device or in Notion since this device
+        // last saw it: read it again, so the stop doesn't put the old one back. When it can't
+        // be read, the start held here is used and the stop itself reports what is wrong.
+        val dateProp = timer.propertyMap.timeEntryDateProp
+        val notionStart = if (dateProp.isBlank()) null else {
+            runCatching { notionRepo.fetchEntryStart(timer.notionPageId, dateProp) }.getOrNull()
+        }
+
         val outcome = runCatching {
-            val rawStartMs = parseIso(timer.rawStart)
+            val rawStartMs = StopStart.resolve(parseIso(timer.rawStart), notionStart)
             val startMs = if (rounding == 0) rawStartMs else roundToNearest(rawStartMs, rounding)
             val nowMs = manualEndMs ?: System.currentTimeMillis()
             val endMs = if (rounding == 0) nowMs else {
@@ -840,6 +851,55 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * What still has to be filled in before [timer] may be stopped, or null. Every way of
+     * stopping asks this first (the Stop button, "Stop and start new", Stop in the notification).
+     */
+    private fun stopBlockedReason(state: UiState, timer: ActiveTimer, description: String): String? {
+        val workspace = state.workspaces.firstOrNull { it.id == timer.workspaceId }
+        return StopRequirements.blockedReason(
+            descriptionRequired = workspace?.descriptionRequired == true,
+            description = description,
+            requiredProps = state.extraFieldDefs.filter { it.required }.map { it.propName },
+            extraValues = state.extraValues,
+        )
+    }
+
+    /**
+     * Stop in the notification opened the app instead of stopping, because the copy of the
+     * timer stored on the phone misses a required description or field. That copy can be
+     * behind (a timer started on Windows arrives without its extra fields), so the entry is
+     * read from Notion first. Still missing: the running view says what to fill in and the
+     * entry keeps running. Nothing missing after all: it is stopped, as the tap asked.
+     */
+    fun stopFromNotification() {
+        viewModelScope.launch {
+            // On a cold start the stored timer is put on screen first.
+            withTimeoutOrNull(10_000L) {
+                _uiState.first { it.settingsLoaded && it.activeTimer != null }
+            } ?: return@launch
+            if (_uiState.value.isStopping) return@launch
+            refreshActiveTimerFieldsIfRunning()
+            val state = _uiState.value
+            val timer = state.activeTimer ?: return@launch
+            if (state.isStopping) return@launch
+            // The workspace's own settings say what is required here: the fields' details
+            // from Notion may not have loaded yet, and without them nothing would count.
+            val workspace = state.workspaces.firstOrNull { it.id == timer.workspaceId }
+            val blocked = StopRequirements.blockedReason(
+                descriptionRequired = workspace?.descriptionRequired == true,
+                description = state.description,
+                requiredProps = workspace?.extraProps.orEmpty().filter { it.required }.map { it.propName },
+                extraValues = state.extraValues,
+            )
+            if (blocked != null) {
+                _uiState.update { it.copy(stopError = blocked) }
+                return@launch
+            }
+            stopTimer()
+        }
+    }
+
+    /**
      * @param pendingDescription the description as it stands in the running
      *   view's input, which may not have been saved yet.
      */
@@ -848,16 +908,9 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         val timer = state.activeTimer ?: return
         val description = pendingDescription?.trim() ?: state.description
 
-        val workspace = state.workspaces.firstOrNull { it.id == timer.workspaceId }
-        if (workspace?.descriptionRequired == true && description.isBlank()) {
-            _uiState.update { it.copy(stopError = "description_before_stopping") }
-            return
-        }
-
-        if (state.extraFieldDefs.any { def ->
-                def.required && (state.extraValues[def.propName]?.isBlank() != false)
-            }) {
-            _uiState.update { it.copy(stopError = "required_fields_before_stopping") }
+        val blocked = stopBlockedReason(state, timer, description)
+        if (blocked != null) {
+            _uiState.update { it.copy(stopError = blocked) }
             return
         }
 
@@ -913,6 +966,23 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
             return
         }
         viewModelScope.launch {
+            val state = _uiState.value
+            val timer = state.activeTimer
+            if (timer != null) {
+                // Same check as the Stop button: the entry keeps running, the new one isn't
+                // started, and the running view says what to fill in.
+                val blocked = stopBlockedReason(state, timer, state.description)
+                if (blocked != null) {
+                    _uiState.update { it.copy(stopError = blocked) }
+                    return@launch
+                }
+                // A description that was typed but not written yet goes to Notion first.
+                if (!commitDescription(timer, state.description)) {
+                    _uiState.update { it.copy(stopError = UiError.UPDATE_FAILED) }
+                    return@launch
+                }
+                _uiState.update { it.copy(stopError = null) }
+            }
             when (val result = stopActivePage()) {
                 is StopResult.Success -> {
                     stopService()

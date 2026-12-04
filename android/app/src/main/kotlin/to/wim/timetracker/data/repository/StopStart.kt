@@ -1,0 +1,25 @@
+package to.wim.timetracker.data.repository
+
+import java.time.OffsetDateTime
+
+/**
+ * The start a stop writes. The running entry's start can be changed on another device or in
+ * Notion while this device still holds the old one, so it is read again just before stopping.
+ * Same rule as the Windows app (`windows/src/lib/stopStart.js`).
+ */
+object StopStart {
+    private const val MINUTE_MS = 60_000L
+
+    /**
+     * Notion's start when it is a time in another minute than [localStartMs], otherwise the
+     * local start (Notion keeps no seconds, the local one does). A start Notion could not give,
+     * or a date without a time, keeps the local one.
+     */
+    fun resolve(localStartMs: Long, notionStart: String?): Long {
+        val fromNotion = notionStart
+            ?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+            ?: return localStartMs
+        val sameMinute = Math.floorDiv(fromNotion, MINUTE_MS) == Math.floorDiv(localStartMs, MINUTE_MS)
+        return if (sameMinute) localStartMs else fromNotion
+    }
+}

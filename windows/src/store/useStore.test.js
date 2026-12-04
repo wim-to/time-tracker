@@ -432,6 +432,38 @@ test('the required-field check looks at what is typed on the timer screen, not a
   }
 });
 
+test('a stop writes the start Notion has now, not an older one held here', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api, log } = quietApi();
+  const { toNotionDateTime } = await import('../lib/format.js');
+  const ws = { id: 'ws1', name: 'Work', roundingMinutes: 0, propertyMap: {} };
+  const hoursAgo = (h) => new Date(Math.floor(Date.now() / 60000) * 60000 - h * 3600 * 1000);
+
+  // Changed on the phone or in Notion: three hours ago there, two hours ago here.
+  api.getPageProperties = async () => ({ Date: { date: { start: toNotionDateTime(hoursAgo(3)), end: null } } });
+  useStore.setState(runningState({ workspaces: [ws], extraFieldDefs: [], extraValues: {} }));
+  await useStore.getState().stopTimer();
+  assert.equal(log.stopped.length, 1);
+  assert.equal(log.stopped[0].startISO, toNotionDateTime(hoursAgo(3)));
+  assert.equal(useStore.getState().timer.running, false);
+
+  // Notion can't be read: the stop still goes through with the start held here.
+  api.getPageProperties = async () => { throw new Error('Network error reaching Notion'); };
+  useStore.setState(runningState({ workspaces: [ws], extraFieldDefs: [], extraValues: {} }));
+  const held = useStore.getState().timer.rawStart;
+  await useStore.getState().stopTimer();
+  assert.equal(log.stopped.length, 2);
+  assert.equal(log.stopped[1].startISO, toNotionDateTime(held));
+
+  // A manual end before the start Notion has now is refused, as before the start held here.
+  api.getPageProperties = async () => ({ Date: { date: { start: toNotionDateTime(hoursAgo(1)), end: null } } });
+  useStore.setState(runningState({ workspaces: [ws], extraFieldDefs: [], extraValues: {} }));
+  await useStore.getState().stopTimer(hoursAgo(1.5));
+  assert.equal(log.stopped.length, 2);
+  assert.equal(useStore.getState().timer.running, true);
+  useStore.setState({ timer: { ...useStore.getState().timer, running: false }, toasts: [] });
+});
+
 test('a preset picked while a timer runs shows its question on the timer screen', async () => {
   const { useStore } = await import('./useStore.js');
   quietApi();
