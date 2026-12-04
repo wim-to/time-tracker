@@ -201,6 +201,10 @@ function createNotionSession({
     const { status, data } = await postJson(fetchImpl, new URL('/refresh', authUrl), {
       refresh_token: current.refreshToken,
     });
+    // The answer belongs to the sign-in that asked for it. If the user signed out (or signed in
+    // again) while it was under way, saving it would bring the old sign-in back.
+    const latest = tokens.get();
+    if (latest?.refreshToken !== current.refreshToken) return latest?.accessToken || null;
     if (status === 200 && data.access_token) {
       tokens.set(sessionFrom(data, current));
       return data.access_token;

@@ -386,6 +386,8 @@ Android uses **kotlinx.serialization** for everything: stored settings and the s
 Following the Electron security checklist, beyond process isolation and the CSP:
 - **`app://bundle/` instead of `file://`:** the UI is served by a custom protocol that only maps to files inside `dist/` (`electron/bundlePath.cjs`, unit tested against `../` tricks), so the page can't read other local files. This also allows the `grantFileProtocolExtraPrivileges` fuse to be off.
 - **IPC sender checks:** every `handle()`/`on()` channel in `main.cjs` ignores or rejects messages that don't come from the app's own page.
+- **IPC input checks (2026-12-04):** what the page sends is checked before use (`electron/ipcValidation.cjs`, unit tested): Notion ids must be 32 hex characters because they become part of a Notion address, other values are checked by type, and a settings key is judged by its first part, so `notionAuth.accessToken` can't reach the stored sign-in.
+- **Request time limit (2026-12-04):** a Notion call that gets no answer within 30 seconds fails with a message instead of waiting forever (`electron/notionClient.cjs`).
 - **Blocked permissions:** permission requests (camera, notifications, …) and `<webview>` are refused; the app uses none of them.
 - **Electron fuses** (`package.json` → `build.electronFuses`): no `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` or `--inspect`, cookie encryption on, and the app only loads from its integrity-checked `app.asar`.
 

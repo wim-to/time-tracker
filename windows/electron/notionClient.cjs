@@ -19,13 +19,17 @@ const NOTION_VERSION = '2022-06-28';
  */
 const MAX_ATTEMPTS = 4;
 
+/** How long one request may take. Without a limit a stalled connection left the app waiting forever. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const NOT_SIGNED_IN = 'NOT_SIGNED_IN';
+const TIMEOUT_MESSAGE = 'Notion did not answer in time. Check your internet connection and try again.';
 
 const tokenOf = (auth) => (typeof auth === 'string' ? auth : auth?.token?.() || '');
 
-async function notionFetch(auth, method, endpoint, body) {
+async function notionFetch(auth, method, endpoint, body, { timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
   let token = tokenOf(auth);
   if (!token) throw new Error(NOT_SIGNED_IN);
   let renewed = false;
@@ -40,11 +44,17 @@ async function notionFetch(auth, method, endpoint, body) {
           'Content-Type': 'application/json',
         },
         body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
+      if (err?.name === 'TimeoutError') throw new Error(TIMEOUT_MESSAGE, { cause: err });
       throw new Error(`Network error reaching Notion: ${err.message}`, { cause: err });
     }
-    const data = await response.json().catch(() => ({}));
+    // The limit also covers reading the answer.
+    const data = await response.json().catch((err) => {
+      if (err?.name === 'TimeoutError') throw new Error(TIMEOUT_MESSAGE, { cause: err });
+      return {};
+    });
     if (response.ok) return data;
 
     if (response.status === 401 && !renewed && typeof auth?.refresh === 'function') {
@@ -271,6 +281,7 @@ async function getPageProperties(auth, pageId) {
 
 module.exports = {
   NOT_SIGNED_IN,
+  TIMEOUT_MESSAGE,
   notionFetch,
   searchDatabases,
   getDatabaseSchema,

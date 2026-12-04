@@ -36,6 +36,8 @@ time-tracker-for-notion/
 │   ├── scripts/screenshots-lib.mjs   Its testable parts (find the page, match labels, the report table), with screenshots-lib.test.mjs
 │   ├── electron/
 │   │   ├── main.cjs                  Window, tray, IPC handlers (sender-checked), app:// protocol, lifecycle
+│   │   ├── ipcValidation.cjs         Checks on what the UI sends over IPC (Notion ids, types, settings keys), unit tested
+│   │   ├── trayMenu.cjs              Tray menu text (preset labels), unit tested
 │   │   ├── notionAuth.cjs            "Sign in with Notion" (browser + local callback) and token renewal, unit tested
 │   │   ├── settingsSync.cjs          Settings sync with the worker (token renewal on 401), unit tested
 │   │   ├── timerPush.cjs             Tells the worker when the active timer starts, changes or stops (for the phones), unit tested

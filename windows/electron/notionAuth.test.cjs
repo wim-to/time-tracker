@@ -180,3 +180,51 @@ test('signing out forgets the tokens', () => {
   assert.equal(session.token(), '');
   assert.deepEqual(changes, ['signedOut']);
 });
+
+test('signing out while a refresh is under way stays signed out', async () => {
+  const tokens = memoryTokens({ accessToken: 'old', refreshToken: 'nrt_old', workspaceName: 'Team' });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const changes = [];
+  const session = createNotionSession({
+    tokens,
+    openBrowser: async () => {},
+    onChange: (reason) => changes.push(reason),
+    authUrl: AUTH,
+    fetchImpl: fakeServer({
+      '/refresh': async () => { await gate; return [200, { access_token: 'new', refresh_token: 'nrt_new' }]; },
+    }).fetchImpl,
+  });
+
+  const refreshing = session.refresh('old');
+  session.signOut();
+  release();
+
+  assert.equal(await refreshing, null);
+  assert.equal(tokens.get(), null);
+  assert.equal(session.account(), null);
+  assert.deepEqual(changes, ['signedOut']);
+});
+
+test('a refresh answer for an older sign-in does not replace a newer one', async () => {
+  const tokens = memoryTokens({ accessToken: 'old', refreshToken: 'nrt_old', workspaceName: 'Team' });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const changes = [];
+  const session = createNotionSession({
+    tokens,
+    openBrowser: async () => {},
+    onChange: (reason) => changes.push(reason),
+    authUrl: AUTH,
+    fetchImpl: fakeServer({ '/refresh': async () => { await gate; return [400, { error: 'invalid_grant' }]; } }).fetchImpl,
+  });
+
+  const refreshing = session.refresh('old');
+  // The user signed in again in the meantime.
+  tokens.set({ accessToken: 'fresh', refreshToken: 'nrt_fresh', workspaceName: 'Other' });
+  release();
+
+  assert.equal(await refreshing, 'fresh');
+  assert.equal(tokens.get().refreshToken, 'nrt_fresh');
+  assert.deepEqual(changes, []);
+});

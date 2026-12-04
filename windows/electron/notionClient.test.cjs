@@ -1,6 +1,6 @@
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { notionFetch, NOT_SIGNED_IN } = require('./notionClient.cjs');
+const { notionFetch, NOT_SIGNED_IN, TIMEOUT_MESSAGE } = require('./notionClient.cjs');
 
 // Replaces global fetch with a queue of answers, and records the Authorization headers sent.
 let realFetch;
@@ -57,4 +57,28 @@ test('without a sign-in nothing is sent', async () => {
   answer();
   await assert.rejects(notionFetch(auth('', null), 'GET', '/users/me'), { message: NOT_SIGNED_IN });
   assert.deepEqual(sent, []);
+});
+
+test('a request Notion does not answer in time fails with a clear message', async () => {
+  // Like the real fetch: never answers, and rejects when its signal fires.
+  globalThis.fetch = (_url, init) => new Promise((_resolve, reject) => {
+    init.signal.addEventListener('abort', () => reject(init.signal.reason));
+  });
+  // The limit's own timer doesn't keep Node.js running; in a test something else has to.
+  const keepAlive = setTimeout(() => {}, 5000);
+  try {
+    await assert.rejects(notionFetch(auth('tok', null), 'GET', '/users/me', undefined, { timeoutMs: 30 }), { message: TIMEOUT_MESSAGE });
+  } finally {
+    clearTimeout(keepAlive);
+  }
+});
+
+test('every request carries a time limit', async () => {
+  let signal;
+  globalThis.fetch = async (_url, init) => {
+    signal = init.signal;
+    return new Response('{}', { status: 200 });
+  };
+  await notionFetch(auth('tok', null), 'GET', '/users/me');
+  assert.ok(signal instanceof AbortSignal);
 });
