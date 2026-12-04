@@ -269,6 +269,8 @@ class NotionClient {
                     propsObj.objOrNull(dateProp)?.objOrNull("date")?.stringOrNull("start")
                 else null
                 startISO ?: return@forEach
+                // A date without a time can't run as a timer either: skip it the same way.
+                if (runCatching { java.time.OffsetDateTime.parse(startISO) }.isFailure) return@forEach
                 val url = page.stringOrNull("url") ?: ""
                 results.add(RunningTimerResult(pageId = pageId, title = title, startISO = startISO, url = url))
             }
