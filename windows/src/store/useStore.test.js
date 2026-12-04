@@ -498,3 +498,169 @@ test('a setting changed while settings are being pushed is still pushed afterwar
   assert.ok(settingsUpdatedAt);
   assert.equal(settingsUpdatedAt, lastSyncedUpdatedAt);
 });
+
+// ---- Another Notion account signs in ----
+
+test('another Notion account starts with its own settings: nothing of the previous account stays', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api, log } = quietApi();
+  const trayStates = [];
+  api.setTimerRunning = (running) => trayStates.push(running);
+  let settingsChanged = 0;
+  api.notifySettingsChanged = () => { settingsChanged += 1; };
+  // What the main process left in the settings file for the new account.
+  const home = { id: 'home', name: 'Home', timeEntriesDbId: 'db-home', extraProps: [], roundingMinutes: 0, propertyMap: {} };
+  api.getSettings = async () => ({ workspaces: [home], lastUsedWorkspaceId: 'home', settingsUpdatedAt: '2026-05-05T00:00:00.000Z', lastSyncedUpdatedAt: '2026-05-05T00:00:00.000Z', theme: 'light' });
+
+  useStore.setState({
+    ...runningState(),
+    theme: 'dark',
+    settingsUpdatedAt: '2026-12-01T00:00:00.000Z',
+    lastSyncedUpdatedAt: '2026-11-01T00:00:00.000Z',
+    runningTimers: [{ pageId: 'p1', workspaceId: 'ws1', title: 'Saved' }],
+    recentEntries: [{ pageId: 'p0', workspaceId: 'ws1', title: 'Yesterday' }],
+    recentlyStopped: { p9: Date.now() },
+    deleteConfirm: { pageId: 'p0', title: 'Yesterday' },
+    pendingStartAction: async () => {},
+  });
+
+  const reload = useStore.getState().switchedAccount();
+  // Straight away, before the new settings are read.
+  let s = useStore.getState();
+  assert.deepEqual(s.workspaces, []);
+  assert.equal(s.timer.running, false);
+  assert.equal(s.timer.notionPageId, null);
+  assert.equal(s.description, '');
+  assert.deepEqual(s.extraValues, {});
+  assert.deepEqual(s.extraFieldDefs, []);
+  assert.deepEqual(s.runningTimers, []);
+  assert.deepEqual(s.recentEntries, []);
+  assert.deepEqual(s.recentlyStopped, {});
+  assert.equal(s.deleteConfirm, null);
+  assert.equal(s.pendingStartAction, null);
+  assert.equal(s.selectedWorkspaceId, null);
+  assert.equal(s.settingsUpdatedAt, null);
+  assert.equal(s.lastSyncedUpdatedAt, null);
+  assert.deepEqual(trayStates, [false]);
+
+  await reload;
+  s = useStore.getState();
+  assert.deepEqual(s.workspaces.map((w) => w.id), ['home']);
+  assert.equal(s.selectedWorkspaceId, 'home');
+  assert.equal(s.settingsUpdatedAt, '2026-05-05T00:00:00.000Z');
+  assert.equal(s.lastSyncedUpdatedAt, '2026-05-05T00:00:00.000Z');
+  // This PC's own preferences are not the account's.
+  assert.equal(s.theme, 'dark');
+  assert.equal(settingsChanged, 1);
+  // Nothing of the previous account was written back.
+  assert.ok(!log.saved.some((d) => 'workspaces' in d || 'activeTimer' in d));
+});
+
+test('a new account without settings here shows Settings and uploads nothing', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api } = quietApi();
+  api.getSettings = async () => ({ workspaces: [], lastUsedWorkspaceId: null, settingsUpdatedAt: null, lastSyncedUpdatedAt: null });
+  api.notifySettingsChanged = () => {};
+  const puts = [];
+  api.putSyncedSettings = async (payload) => { puts.push(payload); return { accepted: true }; };
+  api.getSyncedSettings = async () => null;
+  useStore.setState({ ...runningState(), syncEnabled: true, syncing: false, settingsUpdatedAt: '2026-12-01T00:00:00.000Z', lastSyncedUpdatedAt: null });
+
+  await useStore.getState().switchedAccount();
+  assert.equal(useStore.getState().view, 'settings');
+  await useStore.getState().syncNow();
+  // The previous account's workspaces would have been pushed here before.
+  assert.deepEqual(puts, []);
+
+  // And when the new account has settings on the server, those are taken.
+  api.getSyncedSettings = async () => ({ updatedAt: '2026-06-06T00:00:00.000Z', workspaces: [{ id: 'srv', name: 'From server', presets: [] }] });
+  await useStore.getState().syncNow();
+  assert.deepEqual(useStore.getState().workspaces.map((w) => w.id), ['srv']);
+  assert.deepEqual(puts, []);
+});
+
+test('a sync under way for the previous account is dropped when another account signs in', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api } = quietApi();
+  api.getSettings = async () => ({ workspaces: [] });
+  api.notifySettingsChanged = () => {};
+  const puts = [];
+  api.putSyncedSettings = async (payload) => { puts.push(payload); return { accepted: true }; };
+  let answer;
+  api.getSyncedSettings = () => new Promise((resolve) => { answer = resolve; });
+  useStore.setState({ ...runningState(), syncEnabled: true, syncing: false, settingsUpdatedAt: null, lastSyncedUpdatedAt: null });
+
+  const syncing = useStore.getState().syncNow();
+  await useStore.getState().switchedAccount();
+  // The previous account's settings arrive late.
+  answer({ updatedAt: '2026-07-07T00:00:00.000Z', workspaces: [{ id: 'old', name: 'Previous account', presets: [] }] });
+  await syncing;
+
+  const s = useStore.getState();
+  assert.deepEqual(s.workspaces, []);
+  assert.equal(s.settingsUpdatedAt, null);
+  assert.equal(s.syncing, false);
+  assert.deepEqual(puts, []);
+});
+
+test('lists and a timer start under way for the previous account do not land in the new one', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api, log } = quietApi();
+  api.getSettings = async () => ({ workspaces: [] });
+  api.notifySettingsChanged = () => {};
+  const waiting = [];
+  const later = () => new Promise((resolve) => { waiting.push(resolve); });
+  api.fetchRunningTimers = later;
+  api.fetchRecentEntries = later;
+  api.createTimeEntry = later;
+  const state = runningState();
+  state.workspaces[0].propertyMap.timeEntryStatusRunning = 'Running';
+  useStore.setState({ ...state, timer: { ...state.timer, running: false, notionPageId: null }, runningTimersLoading: false, recentEntriesLoading: false });
+
+  const running = useStore.getState().loadRunningTimers();
+  const recent = useStore.getState().loadRecentEntries();
+  const start = useStore.getState().startTimer();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(waiting.length, 3);
+
+  await useStore.getState().switchedAccount();
+  waiting[0]([{ pageId: 'old-running', title: 'Previous', startISO: '2026-12-04T08:00:00.000Z' }]);
+  waiting[1]([{ pageId: 'old-recent', title: 'Previous', startISO: '2026-12-03T08:00:00.000Z', endISO: '2026-12-03T09:00:00.000Z' }]);
+  waiting[2]({ pageId: 'old-new' });
+  await Promise.all([running, recent]);
+  assert.equal(await start, false);
+
+  const s = useStore.getState();
+  assert.deepEqual(s.runningTimers, []);
+  assert.deepEqual(s.recentEntries, []);
+  assert.equal(s.timer.running, false);
+  assert.equal(s.runningTimersLoading, false);
+  assert.equal(s.recentEntriesLoading, false);
+  assert.equal(s.isStarting, false);
+  assert.ok(!log.saved.some((d) => d.activeTimer));
+});
+
+test('signing in to another account reloads its settings before anything is loaded or synced', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api } = quietApi();
+  const order = [];
+  // init() ran in the first test with an API that had no onAuthChanged; play the main process here.
+  const authChanged = ({ account, accountChanged }) => {
+    if (accountChanged) useStore.getState().switchedAccount().catch(() => {});
+    useStore.setState({ notionAccount: account });
+  };
+  api.getSettings = async () => { order.push('settings'); return { workspaces: [{ id: 'home', name: 'Home', timeEntriesDbId: 'db-home', propertyMap: {} }] }; };
+  api.notifySettingsChanged = () => {};
+  api.getSyncedSettings = async () => { order.push(`sync:${useStore.getState().workspaces.map((w) => w.id)}`); return null; };
+  api.putSyncedSettings = async (payload) => { order.push(`put:${payload.workspaces.map((w) => w.id)}`); return { accepted: true }; };
+  api.signIn = async () => {
+    authChanged({ account: { workspaceName: 'Home' }, reason: 'signedIn', accountChanged: true });
+    return { workspaceName: 'Home' };
+  };
+  useStore.setState({ ...runningState(), notionAccount: null, signingIn: false, syncEnabled: true, syncing: false, settingsUpdatedAt: '2026-12-01T00:00:00.000Z', lastSyncedUpdatedAt: null });
+
+  await useStore.getState().signIn();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  // The sync ran with the new account's workspace, never with the previous account's 'ws1'.
+  assert.deepEqual(order, ['settings', 'sync:home', 'put:home']);
+});

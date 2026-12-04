@@ -141,3 +141,27 @@ test('a timer started after a stop names the stopped one, so a phone still showi
     [undefined, 'page-0', undefined, 'page-x', ''],
   );
 });
+
+test('a change still waiting when another account signs in goes out with its own sign-in, not the new one', async () => {
+  let release;
+  const first = new Promise((resolve) => { release = resolve; });
+  const sent = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.event === 'active') await first;
+    sent.push({ auth: init.headers.Authorization, event: body.event });
+    return new Response('{}');
+  };
+  let token = 'account-a';
+  const push = createTimerPush({ auth: { token: () => token, refresh: async () => null }, enabled: () => true, serverUrl: SERVER, fetchImpl });
+  const a = push.send({ event: 'active', timer: timer(), previousPageId: '' });
+  const b = push.send({ event: 'stopped', pageId: 'page-1' });
+  // Another Notion account signs in while both are still on their way.
+  token = 'account-b';
+  release();
+  await Promise.all([a, b]);
+  assert.deepEqual(sent, [
+    { auth: 'Bearer account-a', event: 'active' },
+    { auth: 'Bearer account-a', event: 'stopped' },
+  ]);
+});

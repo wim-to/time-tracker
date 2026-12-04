@@ -38,8 +38,8 @@ function timerChange(previous, next) {
 }
 
 function createTimerPush({ auth, enabled, serverUrl = AUTH_SERVER_URL, fetchImpl = (...args) => fetch(...args) }) {
-  async function post(change) {
-    let token = auth.token();
+  async function post(change, firstToken) {
+    let token = firstToken;
     if (!token) return false;
     for (let renewed = false; ; renewed = true) {
       const response = await fetchImpl(new URL('/timer', serverUrl), {
@@ -76,7 +76,10 @@ function createTimerPush({ auth, enabled, serverUrl = AUTH_SERVER_URL, fetchImpl
         }
         lastStoppedPageId = '';
       }
-      queue = queue.then(() => post(message).catch(() => false));
+      // The sign-in at the moment of the change, not at the moment its turn comes: a change
+      // still waiting when another Notion account signs in must not reach that account's phones.
+      const token = auth.token();
+      queue = queue.then(() => post(message, token).catch(() => false));
       return queue;
     },
   };

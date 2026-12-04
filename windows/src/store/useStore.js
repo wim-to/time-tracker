@@ -70,6 +70,64 @@ const wasJustStarted = (pageId) => {
   return false;
 };
 
+// ---- One Notion account at a time ----
+//
+// Signing in to another Notion account replaces the workspaces, running timer and sync times in
+// the settings file with that account's own (electron/accountData.cjs). The store follows:
+// everything it holds of the previous account is dropped at once, then the settings are read
+// again. Work that was under way for the previous account must not land in the new state, and
+// nothing new starts until the new settings are in.
+
+// Goes up at every switch. An action remembers it when it starts and stops when it has changed.
+let accountEpoch = 0;
+// The reload of the settings after a switch, while it is under way.
+let accountReload = null;
+
+/** Brings stored workspaces up to the current shape (extra fields as objects, rounding in minutes, preset titles). */
+function normalizeWorkspaces(rawWorkspaces) {
+  return (rawWorkspaces || []).map((ws) => {
+    const extraProps = (ws.extraProps || []).map((ep) =>
+      typeof ep === 'string' ? { propName: ep, defaultValue: null } : ep
+    );
+    const roundingMinutes =
+      ws.roundingMinutes !== undefined
+        ? ws.roundingMinutes
+        : ws.roundingEnabled === false
+        ? 0
+        : 15;
+    return withPresetTitles({ ...ws, extraProps, roundingMinutes });
+  });
+}
+
+/** Everything in the store that belongs to the signed-in Notion account, as a new account starts. */
+const emptyAccountState = () => ({
+  workspaces: [],
+  settingsUpdatedAt: null,
+  lastSyncedUpdatedAt: null,
+  syncing: false,
+  syncError: null,
+  selectedWorkspaceId: null,
+  selectedProjectId: null,
+  description: '',
+  extraFieldDefs: [],
+  extrasLoading: false,
+  extrasMissing: 0,
+  extraValues: {},
+  timer: { ...idleTimer },
+  runningTimers: [],
+  runningTimersLoading: false,
+  recentlyStopped: {},
+  recentEntries: [],
+  recentEntriesLoading: false,
+  recentEntriesFailed: false,
+  deleteConfirm: null,
+  deletedPageInfo: null,
+  showAlreadyRunningWarning: false,
+  pendingStartAction: null,
+  isStarting: false,
+  isStopping: false,
+});
+
 let toastSeq = 0;
 // React StrictMode deliberately runs mount effects twice in development. Keep
 // initialization process-wide so that this does not register duplicate tray
@@ -253,18 +311,7 @@ export const useStore = create((set, get) => ({
         }))
       : settings.workspaces ?? [];
 
-    const workspaces = rawWorkspaces.map((ws) => {
-      const extraProps = (ws.extraProps || []).map((ep) =>
-        typeof ep === 'string' ? { propName: ep, defaultValue: null } : ep
-      );
-      const roundingMinutes =
-        ws.roundingMinutes !== undefined
-          ? ws.roundingMinutes
-          : ws.roundingEnabled === false
-          ? 0
-          : 15;
-      return withPresetTitles({ ...ws, extraProps, roundingMinutes });
-    });
+    const workspaces = normalizeWorkspaces(rawWorkspaces);
 
     const lastUsedWorkspaceId =
       settings.lastUsedWorkspaceId ?? settings.lastUsedProjectId ?? null;
@@ -357,7 +404,9 @@ export const useStore = create((set, get) => ({
     get().applyTheme();
 
     // Signed out elsewhere (Settings) or Notion no longer accepts the sign-in.
-    api.onAuthChanged?.(({ account, reason }) => {
+    // Or signed in to another Notion account: its settings replace the previous account's.
+    api.onAuthChanged?.(({ account, reason, accountChanged }) => {
+      if (accountChanged) get().switchedAccount().catch(() => {});
       set({ notionAccount: account ?? null });
       if (reason === 'expired') {
         get().addToast({ type: 'error', message: t('toastSignInExpired'), sticky: true });
@@ -374,6 +423,8 @@ export const useStore = create((set, get) => ({
     // 60s auto-refresh
     setInterval(() => {
       const s = get();
+      // The settings of a newly signed-in account are still being read.
+      if (accountReload) return;
       if (s.notionAccount && s.workspaces.length) {
         get().loadRunningTimers();
         get().loadRecentEntries();
@@ -392,6 +443,8 @@ export const useStore = create((set, get) => ({
       const notionAccount = await api.signIn();
       set({ notionAccount });
       get().addToast({ type: 'success', message: t('toastSignedIn').replace('{workspace}', notionAccount?.workspaceName || 'Notion') });
+      // Another account than before: its own settings first, then load and sync with those.
+      if (accountReload) await accountReload.catch(() => {});
       get().refreshAll();
     } catch (err) {
       if (!isSignInCancelled(err)) {
@@ -403,6 +456,48 @@ export const useStore = create((set, get) => ({
   },
 
   cancelSignIn: () => api.cancelSignIn(),
+
+  /**
+   * Another Notion account signed in (the main process has already put its settings in the
+   * settings file). Drops everything of the previous account from the store straight away:
+   * its workspaces, running timer, lists, unsaved form values and sync times. Then reads the
+   * new account's settings. This PC's own preferences (theme, language, formats, window
+   * options) stay. Resolves when the new settings are in.
+   */
+  switchedAccount: () => {
+    accountEpoch += 1;
+    const epoch = accountEpoch;
+    const previousInterval = get().timer.tickInterval;
+    if (previousInterval) clearInterval(previousInterval);
+    recentlyStarted.clear();
+    extrasLoadPromise = null;
+    set(emptyAccountState());
+    api.setTimerRunning?.(false);
+
+    const reload = (async () => {
+      try {
+        const settings = await api.getSettings();
+        if (epoch !== accountEpoch) return;
+        // A save of the previous account's running timer that was already on its way.
+        if (settings.activeTimer) api.saveSettings({ activeTimer: null });
+        const workspaces = normalizeWorkspaces(settings.workspaces);
+        set({
+          workspaces,
+          settingsUpdatedAt: settings.settingsUpdatedAt || null,
+          lastSyncedUpdatedAt: settings.lastSyncedUpdatedAt || null,
+          view: workspaces.length ? get().view : 'settings',
+        });
+        // The tray menu lists the presets.
+        api.notifySettingsChanged?.();
+        const last = settings.lastUsedWorkspaceId;
+        if (last && workspaces.some((w) => w.id === last)) get().selectWorkspace(last);
+      } finally {
+        if (accountReload === reload) accountReload = null;
+      }
+    })();
+    accountReload = reload;
+    return reload;
+  },
 
   signOut: async () => {
     await api.signOut();
@@ -631,8 +726,9 @@ export const useStore = create((set, get) => ({
   loadExtraFields: async (workspace, active = null) => {
     if (!(workspace.extraProps?.length)) return;
     try {
+      const epoch = accountEpoch;
       const { defs, missing } = await fetchExtraFieldDefs(workspace);
-      if (get().selectedWorkspaceId !== workspace.id) return;
+      if (epoch !== accountEpoch || get().selectedWorkspaceId !== workspace.id) return;
       const extraValues = { ...active?.extraValues };
       for (const def of defs) {
         if (extraValues[def.name] === undefined) {
@@ -663,7 +759,9 @@ export const useStore = create((set, get) => ({
     // start fired while they are still loading (preset, tray/shortcut, recent
     // entry "play") waits for them; otherwise every extra value is silently
     // dropped from the new entry.
+    const epoch = accountEpoch;
     await waitForExtraFields(get);
+    if (epoch !== accountEpoch) return false;
     const state = get();
 
     const workspace = state.workspaces.find((w) => w.id === state.selectedWorkspaceId);
@@ -699,10 +797,13 @@ export const useStore = create((set, get) => ({
         extra,
       }));
     } catch (err) {
+      if (epoch !== accountEpoch) return false;
       set({ isStarting: false });
       state.addToast({ type: 'error', message: `${t('toastStartError')}: ${errorMessage(err)}` });
       return false;
     }
+    // Another Notion account signed in meanwhile: this entry is not that account's running timer.
+    if (epoch !== accountEpoch) return false;
     recentlyStarted.set(pageId, Date.now());
 
     api.saveSettings({
@@ -1079,7 +1180,8 @@ export const useStore = create((set, get) => ({
 
   loadRunningTimers: async () => {
     const { workspaces, notionAccount, runningTimersLoading } = get();
-    if (!notionAccount || !workspaces.length || runningTimersLoading) return;
+    if (accountReload || !notionAccount || !workspaces.length || runningTimersLoading) return;
+    const epoch = accountEpoch;
 
     set({ runningTimersLoading: true });
     const allRunning = [];
@@ -1107,6 +1209,8 @@ export const useStore = create((set, get) => ({
         failedWorkspaceIds.add(ws.id);
         allRunning.push(...get().runningTimers.filter((rt) => rt.workspaceId === ws.id));
       }
+      // Another Notion account signed in meanwhile: these are not its timers.
+      if (epoch !== accountEpoch) return;
     }
 
     allRunning.sort((a, b) => new Date(b.startISO) - new Date(a.startISO));
@@ -1153,7 +1257,8 @@ export const useStore = create((set, get) => ({
 
   loadRecentEntries: async () => {
     const { workspaces, notionAccount, recentEntriesLoading } = get();
-    if (!notionAccount || !workspaces.length || recentEntriesLoading) return;
+    if (accountReload || !notionAccount || !workspaces.length || recentEntriesLoading) return;
+    const epoch = accountEpoch;
 
     set({ recentEntriesLoading: true });
     const allRecent = [];
@@ -1174,6 +1279,8 @@ export const useStore = create((set, get) => ({
       } catch {
         failed = true;
       }
+      // Another Notion account signed in meanwhile: these are not its entries.
+      if (epoch !== accountEpoch) return;
     }
     allRecent.sort((a, b) => (b.endISO || b.startISO || '').localeCompare(a.endISO || a.startISO || ''));
     const top = allRecent.slice(0, 15);
@@ -1227,9 +1334,12 @@ export const useStore = create((set, get) => ({
     }
 
     // Only switch workspace when actually needed; this avoids resetting extraFieldDefs/extraValues
+    const epoch = accountEpoch;
     if (state.selectedWorkspaceId !== rt.workspaceId) {
       await get().selectWorkspace(rt.workspaceId);
     }
+    // Another Notion account signed in meanwhile: this timer is not one of its own.
+    if (epoch !== accountEpoch) return;
 
     // A title this app generated for an empty description reads back as an
     // empty description, so the input is never pre-filled with a date.
@@ -1278,9 +1388,10 @@ export const useStore = create((set, get) => ({
   refreshActiveTimerFieldsFromNotion: async (pageId, workspaceId, propertyMap) => {
     const workspace = get().workspaces.find((w) => w.id === workspaceId);
     if (!workspace) return;
+    const epoch = accountEpoch;
     try {
       const props = await api.getPageProperties(pageId);
-      if (get().timer.notionPageId !== pageId) return;
+      if (epoch !== accountEpoch || get().timer.notionPageId !== pageId) return;
 
       const relProp = propertyMap?.timeEntryRelationProp;
       const projectId = relProp ? parsePropertyValue('relation', props[relProp]) || null : null;
@@ -1299,7 +1410,7 @@ export const useStore = create((set, get) => ({
       // the fields on the Notion page.
       const fetched = await readExtraValues(workspace, props);
 
-      if (get().timer.notionPageId !== pageId) return;
+      if (epoch !== accountEpoch || get().timer.notionPageId !== pageId) return;
       const extraValues = fetched ?? get().extraValues;
       set({ selectedProjectId: projectId, extraValues });
       const { timer: current } = get();
@@ -1408,10 +1519,15 @@ export const useStore = create((set, get) => ({
   /** Pull or push, whichever side is newer (lib/syncDecision.js, same rule as Android). */
   syncNow: async () => {
     const state = get();
-    if (!state.notionAccount || !state.syncEnabled || state.syncing) return;
+    if (accountReload || !state.notionAccount || !state.syncEnabled || state.syncing) return;
+    // The server's answer is the settings of the account that asked. If another Notion account
+    // signs in while a sync is under way, what comes back must not be taken or sent on as its.
+    const epoch = accountEpoch;
+    const stale = () => epoch !== accountEpoch;
     set({ syncing: true, syncError: null });
     try {
       const remote = await api.getSyncedSettings();
+      if (stale()) return;
       const local = get();
       const decision = syncDecision(
         {
@@ -1427,6 +1543,7 @@ export const useStore = create((set, get) => ({
         // Settings from before sync existed have no timestamp yet.
         const updatedAt = local.settingsUpdatedAt || new Date().toISOString();
         const result = await api.putSyncedSettings(buildSyncPayload(local, updatedAt));
+        if (stale()) return;
         if (result.accepted) {
           // Only "what the server has" moves. A setting changed while the push was under way
           // has a newer settingsUpdatedAt; writing the pushed one over it made that edit look
@@ -1440,8 +1557,10 @@ export const useStore = create((set, get) => ({
           await pullSyncPayload(set, get, result.payload);
         }
       }
+      if (stale()) return;
       set({ syncing: false });
     } catch (err) {
+      if (stale()) return;
       set({ syncing: false, syncError: errorMessage(err) });
     }
   },
@@ -1452,6 +1571,7 @@ export const useStore = create((set, get) => ({
   updateTimerDetails: async (projectId, description, extraValues) => {
     const state = get();
     if (!state.timer.running) return false;
+    const epoch = accountEpoch;
     const pm = state.timer.propertyMap;
     // The description may be cleared; the page itself never gets an empty title
     // (that shows up as "Untitled" in Notion), so it falls back to the entry's
@@ -1501,7 +1621,7 @@ export const useStore = create((set, get) => ({
 
     // The timer may have been stopped or switched while the write was in
     // flight; don't put its values back into the (now idle/other) form.
-    if (get().timer.notionPageId !== state.timer.notionPageId) return true;
+    if (epoch !== accountEpoch || get().timer.notionPageId !== state.timer.notionPageId) return true;
 
     set({
       description: newDescription,
