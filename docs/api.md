@@ -26,7 +26,7 @@ The project exposes no HTTP API of its own. These are the interfaces it depends 
 | `fetchRunningTimers` | `POST /databases/{dbId}/query` | `status equals <running>`, sorted by date desc, paginated | `[{ pageId, title, startISO, url }]` |
 | `fetchRecentEntries` | `POST /databases/{dbId}/query` | `status equals <done>`, date desc, `page_size: 15` | `[{ pageId, title, startISO, endISO, url }]` |
 | `updatePage` | `PATCH /pages/{id}` | `{ properties }` | none |
-| `getPageProperties` | `GET /pages/{id}` | none | raw `properties` |
+| `getPageProperties` | `GET /pages/{id}` | none | raw `properties` (also read just before a stop, for the entry's start as Notion has it now) |
 | `deletePage` | `PATCH /pages/{id}` | `{ archived: true }` (moves to Notion Trash) | none |
 
 ### Create a time entry

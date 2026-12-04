@@ -6,7 +6,7 @@ Full audit of Time Tracker, 2026-12-04. Areas: functional bugs, visual bugs, arc
 | --- | --- | --- | --- |
 | Critical | 0 | 0 | 0 |
 | High | 0 | 0 | 0 |
-| Medium | 5 | 3 | 2 |
+| Medium | 5 | 5 | 0 |
 | Low | 12 | 1 | 11 |
 
 # Findings
@@ -17,8 +17,8 @@ Details of each finding (what happens, how it is reached, evidence) are in `docs
 | --- | --- | --- | --- | --- | --- |
 | TT-1 | Account switch leaves the previous account's phone registration on the server; its Windows timers keep being pushed to the phone | Medium | CONFIRMED (code) | **FIXED** | test added |
 | TT-2 | Phones signed in before #186 record the owner without a user id; another user of the same Notion workspace keeps and uploads the first user's workspaces | Medium | CONFIRMED (code) | **FIXED** | test added |
-| TT-3 | Android ignores "Description required" and required fields when stopping from the notification and with Stop and start new | Medium | CONFIRMED (code) | **PROPOSAL** | Changes what the notification buttons do; see proposals |
-| TT-4 | A start time changed on another device or in Notion is overwritten when the timer is stopped here | Medium | CONFIRMED (code) | **PROPOSAL** | Needs an extra read before Stop on both apps; see proposals |
+| TT-3 | Android ignores "Description required" and required fields when stopping from the notification and with Stop and start new | Medium | CONFIRMED (code) | FIXED | The notification's Stop opens the app on the running timer while something required is missing; Stop and start new checks too. `StopRequirementsTest` |
+| TT-4 | A start time changed on another device or in Notion is overwritten when the timer is stopped here | Medium | CONFIRMED (code) | FIXED | Both apps read the entry's start again just before stopping. `stopStart.test.js`, `StopStartTest` |
 | TT-5 | No upper bound on `updatedAt`: one device with a wrong clock blocks all later settings edits | Medium | CONFIRMED (test) | **FIXED** | test added |
 | TT-6 | Android start-time "yesterday" shifts by 24 h, an hour off on clock-change days (Windows uses calendar days) | Low | CONFIRMED (code) | **OPEN** | Low: not fixed in this audit |
 | TT-7 | Android reads and writes HH:MM of the running timer in the start entry's own UTC offset, not the device's zone | Low | SUSPECTED | **OPEN** | Low: not fixed in this audit |
@@ -35,8 +35,7 @@ Details of each finding (what happens, how it is reached, evidence) are in `docs
 
 # Proposals
 
-- **TT-3, Stop in the Android notification skips the required description and fields.** Windows refuses to stop without them. Proposed: the notification's Stop opens the app on the stop sheet when something required is missing. A behaviour change you would notice, so not made here.
-- **TT-4, a start time changed on another device or in Notion is overwritten on Stop.** Both apps write the start they remember. Proposed: re-read the entry's start just before stopping (one more Notion request per stop), in both apps.
+None left: TT-3 and TT-4 were approved and are fixed (see the table above).
 
 # Visual pass
 

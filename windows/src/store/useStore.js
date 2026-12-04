@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { computeStartTime, computeEndTime } from '../lib/rounding.js';
+import { startForStop } from '../lib/stopStart.js';
 import { toNotionDateTime, fallbackDescription, isFallbackDescription, addDays } from '../lib/format.js';
 import { t, setLocale } from '../lib/i18n.js';
 import { errorMessage, isSignInCancelled } from '../lib/errors.js';
@@ -1112,7 +1113,24 @@ export const useStore = create((set, get) => ({
     const timerWorkspace = get().workspaces.find((w) => w.id === timer.workspaceId);
     const rm = timerWorkspace?.roundingMinutes ?? get().getRoundingMinutes();
     const rounding = rm > 0;
-    const rawStart = new Date(timer.rawStart);
+    // The start may have been changed on another device or in Notion since this device
+    // last saw it: read it again, so the stop doesn't put the old one back. When it can't
+    // be read, the start held here is used and the stop itself reports what is wrong.
+    let notionStart = null;
+    const dateProp = timer.propertyMap?.timeEntryDateProp;
+    if (dateProp) {
+      try {
+        const props = await api.getPageProperties(timer.notionPageId);
+        notionStart = props?.[dateProp]?.date?.start ?? null;
+      } catch {
+        notionStart = null;
+      }
+      // Stopped or replaced while the start was being read: nothing left to stop here.
+      const now = get().timer;
+      if (!now.running) return true;
+      if (now.notionPageId !== timer.notionPageId) return false;
+    }
+    const rawStart = startForStop(new Date(timer.rawStart), notionStart);
     if (manualEnd && manualEnd.getTime() < rawStart.getTime()) {
       addToast({ type: 'error', message: t('toastEndBeforeStart') });
       return false;

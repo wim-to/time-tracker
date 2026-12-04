@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
         requestNotificationPermissionIfNeeded()
         handlePresetShortcut(intent)
         if (savedInstanceState == null) handleSignInLink(intent)
+        if (savedInstanceState == null) handleStopFromNotification(intent)
 
         setContent {
             val settingsUiState by settingsViewModel.uiState.collectAsState()
@@ -98,6 +99,21 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         handlePresetShortcut(intent)
         handleSignInLink(intent)
+        handleStopFromNotification(intent)
+    }
+
+    /**
+     * Stop in the timer's notification opens the app instead of stopping while a required
+     * description or field is empty (TimerForegroundService). The running timer then says
+     * what to fill in.
+     */
+    private fun handleStopFromNotification(intent: Intent?) {
+        if (intent?.action != TimerForegroundService.ACTION_STOP_IN_APP) return
+        // Reopened from the recent apps list: Android hands the old request over again.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        // Handled once: a rotation or language change must not ask again.
+        intent.action = Intent.ACTION_MAIN
+        timerViewModel.stopFromNotification()
     }
 
     /**
@@ -159,6 +175,12 @@ private fun AppNavigation(
     val timerState by timerViewModel.uiState.collectAsState()
     val settingsState by settingsViewModel.uiState.collectAsState()
     val editState by settingsViewModel.editState.collectAsState()
+
+    // A refused stop (something required is missing) is shown on the timer screen: bring it
+    // up when Settings is open, as the Windows app does.
+    LaunchedEffect(timerState.stopError) {
+        if (timerState.stopError != null) navController.popBackStack("timer", inclusive = false)
+    }
 
     // Keep settingsViewModel aware of timer running state
     LaunchedEffect(timerState.running) {

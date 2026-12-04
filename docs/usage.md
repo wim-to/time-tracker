@@ -94,7 +94,9 @@ Press **Stop**. Unsaved edits are flushed first. The row gets its end time and t
 
 Also possible:
 - **Windows:** tray icon › right-click › **Stop timer**. Unsaved edits are saved first here too, and when you pick **Stop and start new**. Both also check the required fields, like **Stop**: while one is empty the timer keeps running, the window opens on the timer and the message says what to fill in.
-- **Android:** **Stop** in the notification, even with the app closed.
+- **Android:** **Stop** in the notification, even with the app closed. While a required description or field is empty, it opens the app on the running timer, which says what to fill in, and the timer keeps running. **Stop and start new** checks the same.
+
+A start time you changed on another device or in Notion is kept: the app reads it again just before it stops the entry.
 
 ### Lists on the timer screen
 

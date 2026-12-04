@@ -1,5 +1,36 @@
 # Technical decisions
 
+## 2026-12-04: Stopping checks required fields everywhere on Android, and reads the start again
+
+Two audit proposals (TT-3, TT-4) the owner approved.
+
+**Required description and fields (Android).** Only the Stop button checked "Description required"
+and required extra fields; the notification's Stop and "Stop and start new" closed the entry
+without them, while Windows refuses in every path. Now one plain rule
+(`data/repository/StopRequirements.kt`, the same as `stopBlockedReason` on Windows) is asked by
+all three. While something is missing, the notification's **Stop** opens the app on the running
+timer, which shows the message, and the entry keeps running. The button's target is decided when
+the notification is built, from the timer and workspace stored on the phone: since Android 12 a
+service started from a notification button may not open a screen, so the service cannot refuse
+and then open the app. If the stored copy changes between the notification and the tap, the
+service still refuses and the notification says what to fill in. A timer started on Windows is
+stored without its extra fields, so the app reads the entry from Notion before it decides: still
+missing shows the message, nothing missing stops the entry as the tap asked. "Stop and start new"
+also writes a description that was typed but not saved yet, as the Stop button does. No new
+strings, permission or network call. Rejected: making Stop always open the app (a stop with the
+app closed is the point of the button); refusing with only a line of text in the notification
+(nowhere to fill the field in).
+
+**The start is read again before a stop (both apps).** Both apps wrote the start they remembered,
+so a start corrected on the phone or in Notion was put back by a stop on a device that had not
+seen it. A stop now reads the entry first (`GET /pages/{id}`, one more Notion request per stop)
+and uses Notion's start when it lies in another minute than the local one
+(`src/lib/stopStart.js`, `data/repository/StopStart.kt`). Within the same minute the local start
+stays: Notion keeps no seconds, and rounding from the cut-off copy could land on another step.
+When the read fails (offline, or a date without a time) the local start is used and the stop
+goes on, so stopping never depends on the extra request. Rejected: adopting the start in the
+60-second refresh only (a stop within that minute would still overwrite it).
+
 ## 2026-12-04: The vulnerability check in CI covers every package of the Windows app
 
 CI ran `npm audit --omit=dev`, which only looks at the packages that ship inside the app. Electron,
