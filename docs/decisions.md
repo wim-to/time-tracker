@@ -421,3 +421,13 @@ A timer started on Windows shows its notification on the phone (owner's request)
 - **Tied to settings sync, no extra switch:** with sync off, Windows sends nothing and the phone unregisters, so nothing about timers reaches the server. Deleting the synced settings also removes the phones.
 - **The phone never replaces its own timer** with one from elsewhere, and removing a notification for a timer stopped on Windows writes nothing to Notion.
 - **Only Windows → Android.** Windows has no push channel; it already notices a timer stopped on the phone with its 60-second refresh.
+
+## Android: grouped look and settings as pages (2026-12-04)
+
+Wim liked the look of another app of his (grouped rounded tiles, bold titles) and asked for it in the Android app, keeping Time Tracker's own colours and icon. Settings rows now sit on tiles in `surfaceContainer` with 20dp outer and 4dp inner corners and 2dp gaps; screen titles are bold; the Back button of a settings page sits in a round container; switches show a check when on. The timer's and the preset editor's field cards take the same tile colour and 20dp corner; nothing else on the timer screen changed.
+
+- **Settings is a list of pages.** It was one long page of six sections and is now six rows that each open a page (`SettingsPage`, route `settings/<page>` in the existing navigation graph, so the open page survives rotation and a restart by Android). No setting was added, removed or renamed, and the page titles are the old section titles.
+- **Choices.** Language and date format were outlined drop-down fields; they are now rows that show the value and open a list. Time format is a pair of connected buttons, like the theme.
+- **No new library**, and only stable Material 3 components. Rejected: the experimental Material 3 Expressive list components, because the same look is possible with stable ones.
+- **The emulator flows** (`android/scripts/emulator-flows.sh`) follow the new pages and also check that a page stays open when the phone is turned.
+- The Windows app is unchanged. Details are in `docs/design.md`.
