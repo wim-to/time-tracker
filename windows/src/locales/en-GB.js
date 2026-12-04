@@ -15,6 +15,7 @@ export default {
   btnClear: 'Clear',
   hintManualEnd: 'Filling in an end time stops the timer.',
   toastEndBeforeStart: 'The end time must be after the start time.',
+  toastStartInFuture: "The start time can't be in the future.",
   warnNotSignedIn: 'Not signed in to Notion.',
   setupConnectTitle: 'Connect to Notion',
   setupConnectBody: 'Sign in with Notion in Settings to start tracking time.',

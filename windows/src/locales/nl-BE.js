@@ -15,6 +15,7 @@ export default {
   btnClear: 'Wissen',
   hintManualEnd: 'Een eindtijd invullen stopt de timer.',
   toastEndBeforeStart: 'De eindtijd moet na de starttijd liggen.',
+  toastStartInFuture: 'De starttijd kan niet in de toekomst liggen.',
   warnNotSignedIn: 'Niet aangemeld bij Notion.',
   setupConnectTitle: 'Verbind met Notion',
   setupConnectBody: 'Meld je aan met Notion in Instellingen om tijd bij te houden.',

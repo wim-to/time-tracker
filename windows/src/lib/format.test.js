@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fallbackDescription, isFallbackDescription, formatDateStr } from './format.js';
+import { fallbackDescription, isFallbackDescription, formatDateStr, addDays } from './format.js';
 
 const jun11 = new Date(2026, 5, 11, 14, 30);
 
@@ -29,4 +29,21 @@ test('isFallbackDescription leaves real descriptions alone', () => {
   assert.equal(isFallbackDescription('', jun11, 'DD/MM/YYYY'), false);
   // A date, but not this entry's start date.
   assert.equal(isFallbackDescription('12/06/2026', jun11, 'DD/MM/YYYY'), false);
+});
+
+test('addDays keeps the clock time across days, months and a change of the clocks', () => {
+  const next = addDays(new Date(2026, 0, 31, 23, 45), 1);
+  assert.deepEqual([next.getFullYear(), next.getMonth(), next.getDate(), next.getHours(), next.getMinutes()], [2026, 1, 1, 23, 45]);
+  const previous = addDays(new Date(2026, 2, 1, 8, 5), -1);
+  assert.deepEqual([previous.getMonth(), previous.getDate(), previous.getHours(), previous.getMinutes()], [1, 28, 8, 5]);
+  // Whatever the time zone of the machine running this: the last weekends of March and
+  // October are when Europe's clocks change, and the time of day must stay the same.
+  for (const [month, day] of [[2, 28], [2, 29], [9, 24], [9, 25]]) {
+    const moved = addDays(new Date(2026, month, day, 9, 30), 1);
+    assert.deepEqual([moved.getDate(), moved.getHours(), moved.getMinutes()], [day + 1, 9, 30]);
+  }
+  // The date passed in is left alone.
+  const original = new Date(2026, 5, 11, 14, 30);
+  addDays(original, 3);
+  assert.equal(original.getDate(), 11);
 });

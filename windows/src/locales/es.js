@@ -15,6 +15,7 @@ export default {
   btnClear: 'Borrar',
   hintManualEnd: 'Rellenar una hora de fin detiene el temporizador.',
   toastEndBeforeStart: 'La hora de fin debe ser posterior a la de inicio.',
+  toastStartInFuture: 'La hora de inicio no puede estar en el futuro.',
   warnNotSignedIn: 'No has iniciado sesión en Notion.',
   setupConnectTitle: 'Conéctese a Notion',
   setupConnectBody: 'Inicia sesión con Notion en Ajustes para empezar a registrar tiempo.',

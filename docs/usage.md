@@ -85,7 +85,7 @@ A Notion row appears with the running status. On Windows the tray stopwatch turn
 |---|---|
 | Edit the description | Title saved shortly after you stop typing (right away on **Enter** or when you click away) |
 | Change an extra field | Saved shortly after you stop typing |
-| Change **Start time** | Start corrected, e.g. if you forgot to press Start |
+| Change **Start time** | Start corrected, e.g. if you forgot to press Start. On Windows a time later than now is refused |
 | Fill **End time** | Stops the timer at that time |
 
 ### Stop
@@ -93,7 +93,7 @@ A Notion row appears with the running status. On Windows the tray stopwatch turn
 Press **Stop**. Unsaved edits are flushed first. The row gets its end time and the *done* status. With rounding, start and end are rounded to the nearest step and the entry lasts at least one step.
 
 Also possible:
-- **Windows:** tray icon › right-click › **Stop timer**.
+- **Windows:** tray icon › right-click › **Stop timer**. Unsaved edits are saved first here too, and when you pick **Stop and start new**.
 - **Android:** **Stop** in the notification, even with the app closed.
 
 ### Lists on the timer screen

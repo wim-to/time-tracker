@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPropertyValue, coerceInputValue, emptyValueFor, WRITABLE_EXTRA_TYPES } from './notionValues.js';
+import { buildPropertyValue, coerceInputValue, emptyValueFor, WRITABLE_EXTRA_TYPES, inputValuesFor } from './notionValues.js';
 
 test('empty values are omitted (null) for every writable type', () => {
   for (const type of WRITABLE_EXTRA_TYPES) {
@@ -65,4 +65,27 @@ test('preset values synced from Android are read in this app\'s input shapes', (
   assert.equal(coerceInputValue('rich_text', 'notes'), 'notes');
   assert.equal(coerceInputValue('number', 3), '3');
   assert.deepEqual(coerceInputValue('multi_select', null), []);
+});
+
+test('a form gets every value in the shape its field reads, and a neutral value where there is none', () => {
+  const defs = [
+    { name: 'Tags', type: 'multi_select' },
+    { name: 'Billable', type: 'checkbox' },
+    { name: 'Client', type: 'relation' },
+    { name: 'Notes', type: 'rich_text' },
+    { name: 'Labels', type: 'multi_select' },
+  ];
+  // As a preset made on Android stores them: everything is text.
+  const stored = { Tags: 'a, b', Billable: 'false', Client: 'id1', Other: 'kept' };
+  assert.deepEqual(inputValuesFor(defs, stored), {
+    Tags: ['a', 'b'],
+    Billable: false,
+    Client: 'id1',
+    Notes: '',
+    Labels: [],
+    Other: 'kept',
+  });
+  // Values already in this app's shape pass through, and the input is not changed.
+  assert.deepEqual(inputValuesFor(defs.slice(0, 2), { Tags: ['x'], Billable: true }), { Tags: ['x'], Billable: true });
+  assert.deepEqual(stored.Tags, 'a, b');
 });

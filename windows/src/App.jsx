@@ -12,10 +12,10 @@ export default function App() {
     init();
   }, [init]);
 
-  // "Stop timer" from the tray menu
+  // "Stop timer" from the tray menu: unsaved edits are written first, as with the Stop button.
   useEffect(() => {
     return window.notionAPI.onTrayStopTimer(() => {
-      useStore.getState().stopTimer();
+      useStore.getState().stopTimerFromTray();
     });
   }, []);
 

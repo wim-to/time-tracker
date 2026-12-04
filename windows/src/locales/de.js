@@ -15,6 +15,7 @@ export default {
   btnClear: 'Löschen',
   hintManualEnd: 'Das Eintragen einer Endzeit stoppt den Timer.',
   toastEndBeforeStart: 'Die Endzeit muss nach der Startzeit liegen.',
+  toastStartInFuture: 'Die Startzeit darf nicht in der Zukunft liegen.',
   warnNotSignedIn: 'Nicht bei Notion angemeldet.',
   setupConnectTitle: 'Mit Notion verbinden',
   setupConnectBody: 'Melde dich in den Einstellungen mit Notion an, um Zeit zu erfassen.',

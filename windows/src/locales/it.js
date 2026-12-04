@@ -15,6 +15,7 @@ export default {
   btnClear: 'Cancella',
   hintManualEnd: 'Inserire un\'ora di fine arresta il timer.',
   toastEndBeforeStart: 'L\'ora di fine deve essere successiva a quella di inizio.',
+  toastStartInFuture: 'L\'ora di inizio non può essere nel futuro.',
   warnNotSignedIn: 'Accesso a Notion non effettuato.',
   setupConnectTitle: 'Collegati a Notion',
   setupConnectBody: 'Accedi con Notion nelle Impostazioni per iniziare a registrare il tempo.',

@@ -15,6 +15,7 @@ export default {
   btnClear: 'Effacer',
   hintManualEnd: 'Remplir une heure de fin arrête le minuteur.',
   toastEndBeforeStart: 'L\'heure de fin doit être après l\'heure de début.',
+  toastStartInFuture: 'L\'heure de début ne peut pas être dans le futur.',
   warnNotSignedIn: 'Non connecté à Notion.',
   setupConnectTitle: 'Connexion à Notion',
   setupConnectBody: 'Connectez-vous avec Notion dans les Paramètres pour suivre votre temps.',

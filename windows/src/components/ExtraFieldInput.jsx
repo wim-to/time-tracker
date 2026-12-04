@@ -102,19 +102,21 @@ export default function ExtraFieldInput({ def, value, onChange, disabled, error 
       );
       break;
     }
-    case 'multi_select':
+    case 'multi_select': {
       caption = true;
+      // A value that isn't a list (not loaded yet, or stored by another version) reads as empty.
+      const selected = Array.isArray(value) ? value : [];
       input = (
         <div role="group" aria-label={def.name} className={`flex flex-wrap gap-1 ${error ? 'rounded-md ring-1 ring-danger p-1' : ''}`}>
           {def.options.map((o) => {
-            const active = value.includes(o.name);
+            const active = selected.includes(o.name);
             return (
               <button
                 key={o.name}
                 type="button"
                 aria-pressed={active}
                 onClick={() =>
-                  onChange(active ? value.filter((n) => n !== o.name) : [...value, o.name])
+                  onChange(active ? selected.filter((n) => n !== o.name) : [...selected, o.name])
                 }
                 disabled={disabled}
                 className={`min-h-6 px-2 py-0.5 rounded-md text-xs border transition-colors ${
@@ -130,6 +132,7 @@ export default function ExtraFieldInput({ def, value, onChange, disabled, error 
         </div>
       );
       break;
+    }
     case 'url':
     case 'files':
       input = text('url');

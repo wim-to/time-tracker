@@ -184,3 +184,213 @@ test('a downloaded update shows one lasting message with a restart button', asyn
   toasts[0].action.run();
   assert.equal(installs, 1);
 });
+
+// A running timer in workspace ws1, for the tests below.
+const runningState = (overrides = {}) => ({
+  notionAccount: { workspaceName: 'Team' },
+  workspaces: [{
+    id: 'ws1',
+    name: 'Work',
+    timeEntriesDbId: 'db1',
+    extraProps: [{ propName: 'Client' }],
+    roundingMinutes: 0,
+    propertyMap: { timeEntryDateProp: 'Date', timeEntryStatusProp: 'Status', timeEntryStatusDone: 'Done' },
+  }],
+  selectedWorkspaceId: 'ws1',
+  description: 'Saved',
+  extraFieldDefs: [{ name: 'Client', type: 'rich_text', options: [] }],
+  extraValues: { Client: 'Acme' },
+  extrasLoading: false,
+  isStarting: false,
+  isStopping: false,
+  view: 'timer',
+  showAlreadyRunningWarning: false,
+  pendingStartAction: null,
+  toasts: [],
+  runningTimers: [],
+  timer: {
+    running: true,
+    notionPageId: 'p1',
+    workspaceId: 'ws1',
+    rawStart: new Date(Date.now() - 2 * 3600 * 1000),
+    roundedStart: new Date(Date.now() - 2 * 3600 * 1000),
+    startISO: 'earlier',
+    tickInterval: null,
+    propertyMap: { timeEntryDateProp: 'Date', timeEntryStatusProp: 'Status', timeEntryStatusDone: 'Done' },
+  },
+  ...overrides,
+});
+
+/** Replaces the Notion calls the stop/refresh paths make with quiet fakes; returns what was recorded. */
+function quietApi() {
+  const api = globalThis.window.notionAPI;
+  const log = { saved: [], stopped: [], updated: [] };
+  api.saveSettings = async (data) => { log.saved.push(data); };
+  api.setTimerRunning = () => {};
+  api.fetchRunningTimers = async () => [];
+  api.fetchRecentEntries = async () => [];
+  api.fetchDatabasePages = async () => [];
+  api.getPageProperties = async () => ({ Client: { rich_text: [{ plain_text: 'From Notion' }] } });
+  api.getDatabaseSchema = async () => ({ Client: { type: 'rich_text' } });
+  api.stopTimeEntry = async (params) => { log.stopped.push(params); return { ok: true }; };
+  api.updatePage = async (pageId, properties) => { log.updated.push({ pageId, properties }); return { ok: true }; };
+  return { api, log };
+}
+
+test('a failed schema fetch keeps the extra field values instead of emptying them', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api, log } = quietApi();
+  useStore.setState(runningState());
+  const ws = useStore.getState().workspaces[0];
+
+  api.getDatabaseSchema = async () => { throw new Error('Network error reaching Notion'); };
+  await useStore.getState().refreshActiveTimerFieldsFromNotion('p1', 'ws1', ws.propertyMap);
+  assert.deepEqual(useStore.getState().extraValues, { Client: 'Acme' });
+  assert.deepEqual(log.saved.at(-1).activeTimer.extraValues, { Client: 'Acme' });
+
+  // With the schema, Notion's values are taken as before.
+  api.getDatabaseSchema = async () => ({ Client: { type: 'rich_text' } });
+  await useStore.getState().refreshActiveTimerFieldsFromNotion('p1', 'ws1', ws.propertyMap);
+  assert.deepEqual(useStore.getState().extraValues, { Client: 'From Notion' });
+});
+
+test('startTimer says whether a timer was started', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api } = quietApi();
+  const originalSetInterval = globalThis.setInterval;
+  globalThis.setInterval = () => 0;
+  try {
+    const idle = () => useStore.setState(runningState({ timer: { ...useStore.getState().timer, running: false, notionPageId: null }, extraFieldDefs: [], extraValues: {} }));
+
+    idle();
+    api.createTimeEntry = async () => { throw new Error('down'); };
+    assert.equal(await useStore.getState().startTimer(), false);
+
+    idle();
+    api.createTimeEntry = async () => ({ pageId: 'new1' });
+    assert.equal(await useStore.getState().startTimer(), true);
+
+    // Already running: nothing new is started.
+    assert.equal(await useStore.getState().startTimer(), false);
+  } finally {
+    globalThis.setInterval = originalSetInterval;
+  }
+});
+
+test('the tray\'s "Stop timer" saves unsaved edits first, and leaves the timer running when that fails', async () => {
+  const { useStore, setPendingEditsFlusher } = await import('./useStore.js');
+  const { api } = quietApi();
+  const order = [];
+  api.stopTimeEntry = async () => { order.push('stop'); return { ok: true }; };
+  try {
+    useStore.setState(runningState());
+    setPendingEditsFlusher(async () => { order.push('flush'); return false; });
+    await useStore.getState().stopTimerFromTray();
+    assert.deepEqual(order, ['flush']);
+    assert.equal(useStore.getState().timer.running, true);
+
+    setPendingEditsFlusher(async () => { order.push('flush'); return true; });
+    await useStore.getState().stopTimerFromTray();
+    assert.deepEqual(order, ['flush', 'flush', 'stop']);
+    assert.equal(useStore.getState().timer.running, false);
+
+    // Without a timer view on screen there is nothing to save; stopping still works.
+    setPendingEditsFlusher(null);
+    useStore.setState(runningState());
+    await useStore.getState().stopTimerFromTray();
+    assert.equal(useStore.getState().timer.running, false);
+  } finally {
+    setPendingEditsFlusher(null);
+  }
+});
+
+test('"Stop and start new" saves unsaved edits before it stops the running timer', async () => {
+  const { useStore, setPendingEditsFlusher } = await import('./useStore.js');
+  const { api } = quietApi();
+  const order = [];
+  api.stopTimeEntry = async () => { order.push('stop'); return { ok: true }; };
+  try {
+    // Edits that can't be saved: the running timer is kept.
+    useStore.setState(runningState());
+    setPendingEditsFlusher(async () => { order.push('flush'); return false; });
+    useStore.getState().onPlusButtonClicked();
+    await useStore.getState().pendingStartAction();
+    assert.deepEqual(order, ['flush']);
+    assert.equal(useStore.getState().timer.running, true);
+
+    setPendingEditsFlusher(async () => { order.push('flush'); return true; });
+    useStore.getState().onPlusButtonClicked();
+    await useStore.getState().pendingStartAction();
+    assert.deepEqual(order, ['flush', 'flush', 'stop']);
+    assert.equal(useStore.getState().timer.running, false);
+  } finally {
+    setPendingEditsFlusher(null);
+  }
+});
+
+test('a preset picked while a timer runs shows its question on the timer screen', async () => {
+  const { useStore } = await import('./useStore.js');
+  quietApi();
+  useStore.setState(runningState({ view: 'settings' }));
+  await useStore.getState().applyPreset('ws1', { id: 'a', name: 'A', pageTitle: 'Standup' });
+  assert.equal(useStore.getState().showAlreadyRunningWarning, true);
+  assert.equal(useStore.getState().view, 'timer');
+  useStore.getState().onCancelAlreadyRunning();
+});
+
+test('the start time is only written when it changed, never in the future, and keeps the extra fields', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { toNotionDateTime } = await import('../lib/format.js');
+  const { log } = quietApi();
+  const start = new Date(Date.now() - 2 * 3600 * 1000);
+  start.setSeconds(0, 0);
+  useStore.setState(runningState());
+  useStore.setState({ timer: { ...useStore.getState().timer, rawStart: start, roundedStart: start, startISO: toNotionDateTime(start) } });
+
+  // Unchanged: nothing is written.
+  assert.equal(await useStore.getState().updateStartTime(new Date(start)), false);
+  assert.equal(log.updated.length, 0);
+  assert.equal(log.saved.length, 0);
+
+  // In the future: refused, with a message.
+  assert.equal(await useStore.getState().updateStartTime(new Date(Date.now() + 3600 * 1000)), false);
+  assert.equal(log.updated.length, 0);
+  assert.equal(useStore.getState().timer.rawStart.getTime(), start.getTime());
+  assert.equal(useStore.getState().toasts.length, 1);
+
+  // Earlier: written to Notion, and the saved timer keeps its extra field values.
+  const earlier = new Date(start.getTime() - 3600 * 1000);
+  assert.equal(await useStore.getState().updateStartTime(earlier), true);
+  assert.equal(log.updated.length, 1);
+  assert.deepEqual(log.updated[0].properties, { Date: { date: { start: toNotionDateTime(earlier), end: null } } });
+  assert.deepEqual(log.saved.at(-1).activeTimer.extraValues, { Client: 'Acme' });
+  assert.equal(useStore.getState().timer.rawStart.getTime(), earlier.getTime());
+});
+
+test('a setting changed while settings are being pushed is still pushed afterwards', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api, log } = quietApi();
+  api.getSyncedSettings = async () => ({ updatedAt: '2026-01-01T00:00:00.000Z', workspaces: [] });
+  const during = '2026-03-03T00:00:00.000Z';
+  api.putSyncedSettings = async () => {
+    // The user changes a setting while the push is on its way.
+    useStore.setState({ settingsUpdatedAt: during });
+    return { accepted: true };
+  };
+  const pushed = '2026-02-02T00:00:00.000Z';
+  useStore.setState({ ...runningState(), syncEnabled: true, syncing: false, settingsUpdatedAt: pushed, lastSyncedUpdatedAt: null });
+
+  await useStore.getState().syncNow();
+  assert.equal(useStore.getState().lastSyncedUpdatedAt, pushed);
+  assert.equal(useStore.getState().settingsUpdatedAt, during);
+  assert.deepEqual(log.saved.at(-1), { lastSyncedUpdatedAt: pushed });
+
+  // Settings from before sync existed get their first timestamp from the push.
+  api.putSyncedSettings = async () => ({ accepted: true });
+  api.getSyncedSettings = async () => null;
+  useStore.setState({ settingsUpdatedAt: null, lastSyncedUpdatedAt: null });
+  await useStore.getState().syncNow();
+  const { settingsUpdatedAt, lastSyncedUpdatedAt } = useStore.getState();
+  assert.ok(settingsUpdatedAt);
+  assert.equal(settingsUpdatedAt, lastSyncedUpdatedAt);
+});

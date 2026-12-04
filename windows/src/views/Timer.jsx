@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { useStore, fetchExtraFieldDefs } from '../store/useStore.js';
-import { formatHHMM, formatElapsed, formatDateStr, formatTimeStr, parseTimeStr } from '../lib/format.js';
+import { useStore, fetchExtraFieldDefs, setPendingEditsFlusher } from '../store/useStore.js';
+import { formatHHMM, formatElapsed, formatDateStr, formatTimeStr, parseTimeStr, addDays } from '../lib/format.js';
 import { t } from '../lib/i18n.js';
-import { buildPropertyValue, emptyValueFor } from '../lib/notionValues.js';
+import { buildPropertyValue, emptyValueFor, inputValuesFor } from '../lib/notionValues.js';
 import { getWorkspaceAccentColor, getWorkspaceSolidFillColor } from '../lib/color.js';
 import { useIsDarkTheme } from '../hooks/useIsDarkTheme.js';
 import ExtraFieldInput from '../components/ExtraFieldInput.jsx';
@@ -196,7 +196,11 @@ export default function Timer() {
             }
           >
             <button
-              onClick={() => startTimer(pickedStart ? timeOnDate(new Date(), pickedStart) : undefined)}
+              onClick={async () => {
+                const started = await startTimer(pickedStart ? timeOnDate(new Date(), pickedStart) : undefined);
+                // The picked time was for this timer only; the next one starts now again.
+                if (started) setPickedStart('');
+              }}
               disabled={!canStart || isStarting}
               className={`${actionButton} ${
                 selectedWorkspace?.color
@@ -486,6 +490,7 @@ function RunningView({
   // True while unsaved edits are written just before stopping, so the Stop
   // button shows its spinner right away and can't be clicked twice.
   const [flushingStop, setFlushingStop] = useState(false);
+  const flushingRef = useRef(false);
   const localDescRef = useRef(localDesc);
   localDescRef.current = localDesc;
   const localExtrasRef = useRef(localExtras);
@@ -553,13 +558,59 @@ function RunningView({
     setLocalExtras({ ...extraValues });
   }, [extraValues]);
 
-  const commitStart = () => {
+  const commitStart = async () => {
+    const current = formatHHMM(new Date(timer.roundedStart));
     if (!startInput) {
-      setStartInput(formatHHMM(new Date(timer.roundedStart)));
+      setStartInput(current);
       return;
     }
-    updateStartTime(timeOnDate(timer.rawStart, startInput));
+    // Leaving the field without changing it writes nothing.
+    if (startInput === current) return;
+    const changed = await updateStartTime(timeOnDate(timer.rawStart, startInput));
+    // Refused (a time in the future): show the start the entry still has.
+    if (!changed) setStartInput(current);
   };
+
+  // Writes unsaved edits (a pending extra field, or a description that is still being typed)
+  // before the entry is closed, so they aren't lost. Resolves false when they couldn't be
+  // written, or when a save for stopping is already under way: the entry then stays running.
+  const flushPendingEdits = async () => {
+    if (flushingRef.current) return false;
+    cancelPendingDescription();
+    flushingRef.current = true;
+    setFlushingStop(true);
+    try {
+      // Clicking Stop blurs the description first; let that save land.
+      await descSaveRef.current;
+      const pendingExtras = cancelPendingExtras();
+      const savedDesc = useStore.getState().description;
+      const desc = localDescRef.current;
+      if (pendingExtras || desc.trim() !== savedDesc.trim()) {
+        // If the edits couldn't be written (a toast says why), the entry stays
+        // running: stopping anyway closed it with the old values and the
+        // edits were gone. Stop again once they can be saved.
+        const saved = await updateTimerDetails(selectedProjectId, desc, pendingExtras || localExtrasRef.current);
+        if (!saved) {
+          // Keep them pending, so the next Stop tries to write them again.
+          if (pendingExtras) pendingExtrasRef.current = pendingExtras;
+          return false;
+        }
+      }
+      return true;
+    } finally {
+      flushingRef.current = false;
+      setFlushingStop(false);
+    }
+  };
+
+  // The other ways of stopping (the tray's "Stop timer", "Stop and start new") go through the
+  // store, which asks this view to save its unsaved edits first.
+  const flushPendingEditsRef = useRef(flushPendingEdits);
+  flushPendingEditsRef.current = flushPendingEdits;
+  useEffect(() => {
+    setPendingEditsFlusher(() => flushPendingEditsRef.current());
+    return () => setPendingEditsFlusher(null);
+  }, []);
 
   const handleStop = async (manualEnd = null) => {
     if (descriptionMissing) {
@@ -573,30 +624,7 @@ function RunningView({
       addToast({ type: 'error', message: t('toastRequiredBeforeStopping') });
       return;
     }
-    // Write unsaved edits (a pending extra field, or a description that is
-    // still being typed) before the entry is closed, so they aren't lost.
-    // Clicking Stop blurs the description first; let that save land.
-    if (flushingStop) return;
-    cancelPendingDescription();
-    setFlushingStop(true);
-    try {
-      await descSaveRef.current;
-      const pendingExtras = cancelPendingExtras();
-      const savedDesc = useStore.getState().description;
-      if (pendingExtras || localDesc.trim() !== savedDesc.trim()) {
-        // If the edits couldn't be written (a toast says why), the entry stays
-        // running: stopping anyway closed it with the old values and the
-        // edits were gone. Stop again once they can be saved.
-        const saved = await updateTimerDetails(selectedProjectId, localDesc, pendingExtras || localExtras);
-        if (!saved) {
-          // Keep them pending, so the next Stop tries to write them again.
-          if (pendingExtras) pendingExtrasRef.current = pendingExtras;
-          return;
-        }
-      }
-    } finally {
-      setFlushingStop(false);
-    }
+    if (!(await flushPendingEdits())) return;
     stopTimer(manualEnd);
   };
 
@@ -753,7 +781,7 @@ function RunningView({
                 type="button"
                 onClick={() => {
                   setShowTimeErrorModal(false);
-                  const nextDayDate = new Date(pendingEndTime.getTime() + 24 * 3600 * 1000);
+                  const nextDayDate = addDays(pendingEndTime, 1);
                   handleStop(nextDayDate);
                   setEndInput('');
                   setPendingEndTime(null);
@@ -955,11 +983,9 @@ function PresetEditorDialog({ draft, workspaces, onCancel, onSave, onDelete }) {
       .then(({ defs: loaded }) => {
         if (cancelled) return;
         setDefs(loaded);
-        setValues((current) => {
-          const next = { ...current };
-          for (const def of loaded) if (next[def.name] === undefined) next[def.name] = emptyValueFor(def.type);
-          return next;
-        });
+        // Presets made on Android store every value as text; bring them into the shape
+        // these inputs read, so a multi-select or checkbox shows what the preset holds.
+        setValues((current) => inputValuesFor(loaded, current));
       })
       .catch(() => { if (!cancelled) setLoadFailed(true); })
       .finally(() => { if (!cancelled) setLoading(false); });
