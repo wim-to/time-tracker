@@ -503,4 +503,5 @@ Signing out kept the workspaces, presets, active timer and sync timestamps on th
 - **Checked when a sign-in finishes, before it is stored** (`AccountSwitch`, called from `NotionSession.completeSignIn`): same account → keep everything; different account → remove the account's data, the notification, shortcuts and caches first.
 - **Signing out still removes nothing.** People sign in again to choose other pages or after an expired sign-in, and with sync off the workspaces exist only on the phone. Rejected: wiping on sign-out.
 - **In doubt, keep.** When Notion can't be asked for the user, only the workspace is compared. Rejected: failing the sign-in, or wiping, on a network hiccup.
-- **Not covered:** data left on a phone by an earlier account before this version can't be told apart and is taken as the current account's. The Windows app has the same gap and is unchanged here.
+- **A request never changes account.** A Notion call that started under an earlier sign-in and is refused is not retried with the token of the account that is signed in now (`NotionSession.refresh` only hands the new token to calls of the same sign-in).
+- **Not covered:** data left on a phone by an earlier account before this version can't be told apart and is taken as the current account's. The Windows app got its own fix for the same gap.

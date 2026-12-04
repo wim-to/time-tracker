@@ -69,6 +69,13 @@ class NotionSession(
 
     private val refreshMutex = Mutex()
 
+    /**
+     * The access tokens of the current sign-in: the stored one and the ones it was renewed into.
+     * A request that started under an earlier sign-in must never be retried with this one's token.
+     */
+    private val currentSignInTokens: MutableSet<String> =
+        java.util.Collections.synchronizedSet(mutableSetOf<String>()).apply { store.loadSession()?.let { add(it.accessToken) } }
+
     fun isSignedIn(): Boolean = _account.value != null
 
     override fun token(): String = store.loadSession()?.accessToken.orEmpty()
@@ -118,17 +125,22 @@ class NotionSession(
 
     fun signOut() {
         store.saveSession(null)
+        currentSignInTokens.clear()
         _account.value = null
     }
 
     /**
      * A new access token after Notion refused [failedToken], or null when the user has to sign
      * in again. Calls at the same time share one refresh; one that comes after another call
-     * already renewed the token just gets the new token.
+     * already renewed the token just gets the new token. A call that started under an earlier
+     * sign-in (signed out, or another account signed in meanwhile) gets null: it must not run
+     * again as the account that is signed in now.
      */
     override suspend fun refresh(failedToken: String): String? = refreshMutex.withLock {
         val current = store.loadSession() ?: return@withLock null
-        if (current.accessToken != failedToken) return@withLock current.accessToken
+        if (current.accessToken != failedToken) {
+            return@withLock current.accessToken.takeIf { failedToken in currentSignInTokens }
+        }
         val refreshToken = current.refreshToken
         if (refreshToken.isNullOrBlank()) {
             expire()
@@ -160,6 +172,8 @@ class NotionSession(
             workspaceName = tokens.workspaceName ?: previous?.workspaceName.orEmpty(),
             workspaceId = tokens.workspaceId ?: previous?.workspaceId,
         )
+        if (previous == null) currentSignInTokens.clear()
+        currentSignInTokens += session.accessToken
         store.saveSession(session)
         _account.value = session.toAccount()
     }

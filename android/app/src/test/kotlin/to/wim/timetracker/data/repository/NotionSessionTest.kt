@@ -233,6 +233,24 @@ class NotionSessionTest {
     }
 
     @Test
+    fun `a request started under an earlier sign-in is not retried as the account signed in now`() = runBlocking {
+        val store = MemoryStore(signedIn)
+        val session = NotionSession(
+            store,
+            FakeApi(onExchange = { _, _, _ -> AuthResult.Success(TokenResult("other", "nrt_other", "Other", "w2")) }),
+        )
+        // Account A's request is on its way; meanwhile A signs out and B signs in.
+        session.signOut()
+        session.beginSignIn("android")
+        session.completeSignIn(code = "code", state = "state", error = null)
+        assertEquals("other", session.token())
+
+        // Notion refuses A's old token: the request must fail, not run again with B's token.
+        assertNull(session.refresh("old"))
+        assertEquals("other", session.token())
+    }
+
+    @Test
     fun `a refused refresh token signs out and says so`() = runBlocking {
         val store = MemoryStore(signedIn)
         val session = NotionSession(store, FakeApi(onRefresh = { AuthResult.Refused("invalid_grant") }))
