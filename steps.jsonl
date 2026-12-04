@@ -1,0 +1,17 @@
+{"status":"OK","flow":"English, light","step":"First start: Settings hub","detail":"Signed out, the app opens Settings: cards for Notion, Workspaces, Notion entry actions, Appearance and Sync, each with its current value, then \"Windows\" with two switches","shot":"01-english-light-first-start-settings-hub.png"}
+{"status":"OK","flow":"English, light","step":"A switch on the hub","detail":"The switch \"Keep window on top\" flips from On to Off and back","shot":"02-english-light-a-switch-on-the-hub.png"}
+{"status":"OK","flow":"English, light","step":"Notion page","detail":"The Notion card opens its page: \"Settings › Notion\" with the sign-in","shot":"03-english-light-notion-page.png"}
+{"status":"OK","flow":"English, light","step":"Back to the hub","detail":"The back arrow returns to the hub","shot":"04-english-light-back-to-the-hub.png"}
+{"status":"OK","flow":"English, light","step":"Workspaces page: adding needs a sign-in","detail":"A message bar says \"Not signed in to Notion.\" and \"Add workspace\" is switched off","shot":"05-english-light-workspaces-page-adding-needs-a-sign-in.png"}
+{"status":"OK","flow":"English, light","step":"Escape goes back","detail":"The Escape key returns from the Workspaces page to the hub","shot":"06-english-light-escape-goes-back.png"}
+{"status":"OK","flow":"English, light","step":"Notion entry actions page","detail":"The switch \"Show Open in Notion link\" flips, and the hub shows it in the card's summary","shot":"07-english-light-notion-entry-actions-page.png"}
+{"status":"OK","flow":"English, light","step":"Appearance page","detail":"Theme (System), Language, Date format and Time format, each a card with a drop-down list","shot":"08-english-light-appearance-page.png"}
+{"status":"OK","flow":"English, dark","step":"Dark theme","detail":"Choosing Dark turns the whole app dark at once","shot":"09-english-dark-dark-theme.png"}
+{"status":"OK","flow":"English, dark","step":"Settings hub in dark","detail":"Back shows the hub in dark; the Appearance card now says Dark","shot":"10-english-dark-settings-hub-in-dark.png"}
+{"status":"OK","flow":"English, dark","step":"Sync page in dark","detail":"Sync is switched off while signed out, with a message bar that says why","shot":"11-english-dark-sync-page-in-dark.png"}
+{"status":"OK","flow":"English, dark","step":"Set-up screen in dark","detail":"Back from the hub shows \"Connect to Notion\", readable in dark","shot":"12-english-dark-set-up-screen-in-dark.png"}
+{"status":"OK","flow":"Dutch, dark","step":"Switch the language to Dutch","detail":"The Appearance page is now \"Instellingen › Weergave\"","shot":"13-dutch-dark-switch-the-language-to-dutch.png"}
+{"status":"OK","flow":"Dutch, dark","step":"Settings hub in Dutch","detail":"The hub and its summaries are in Dutch","shot":"14-dutch-dark-settings-hub-in-dutch.png"}
+{"status":"OK","flow":"Dutch, dark","step":"Set-up screen","detail":"Shows \"Verbind met Notion\"","shot":"15-dutch-dark-set-up-screen.png"}
+{"status":"OK","flow":"Dutch, light","step":"Light theme","detail":"Choosing Licht turns the whole app light","shot":"16-dutch-light-light-theme.png"}
+{"status":"OK","flow":"Dutch, light","step":"Set-up screen","detail":"Shows \"Verbind met Notion\" in light","shot":"17-dutch-light-set-up-screen.png"}
