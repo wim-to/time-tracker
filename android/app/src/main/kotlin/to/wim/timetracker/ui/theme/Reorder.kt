@@ -37,7 +37,7 @@ import androidx.compose.ui.zIndex
 import to.wim.timetracker.R
 import kotlinx.coroutines.delay
 
-// Shared design kit: this file is identical in every app apart from the package (see DESIGN.md).
+// Design kit for this app.
 // Reordering looks and works the same everywhere: a drag handle at the end of each row, the
 // dragged row lifted with a shadow, and Move up / Move down for screen readers.
 

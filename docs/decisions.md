@@ -1,5 +1,15 @@
 # Technical decisions
 
+## 2026-12-04: No shared DESIGN.md; this app's decisions stay in this app
+
+`DESIGN.md` was a copy of design rules shared with the sibling apps, and choices made while
+working on one app ended up as rules for all of them without the owner noticing. It is removed.
+This app's own design choices are in `docs/design.md`; everything else follows Material 3 (the
+`material-design-3-ui` skill). `CLAUDE.md` gained "Decisions stay in this repository": a choice
+made for this app is never copied into the template or another app, or written down as a rule
+for all apps, unless the owner asks for exactly that. Rejected: keeping a shared design file (it turned one app's choices into rules for
+every app).
+
 ## 2026-12-03: The Windows app updates itself from the GitHub releases
 
 The owner asked that every Windows app update itself the way Planner does. The installed Windows
@@ -62,6 +72,8 @@ dependency that needs approval, for what a few DevTools calls do), a demo mode i
 and costly part of CI) and visual-comparison services (accounts, keys, network access).
 
 ## 2026-11-22: Icons: same padding in every app, white background, white details; colour scheme follows the icon
+
+_Replaced on 2026-12-04: the shared DESIGN.md was removed; see that entry. Kept for history, not as a rule._
 
 Part of the owner's icon roll-out to all apps. Time Tracker goes back to its previous icon (the
 dial from before #169): a circle in orange → red → magenta with a white elapsed-time slice (35%
@@ -165,17 +177,25 @@ a signed-in Notion user. Existing users sign in once; their settings stay.
 
 ## 2026-10-17: Drag handles, and a workspace is removed only after asking
 
+_Replaced on 2026-12-04: the shared DESIGN.md was removed; see that entry. Kept for history, not as a rule._
+
 A design review of the sibling apps found four ways to put a list in order. The shared rule in `DESIGN.md` ("Reordering") is now a drag handle at the end of each row (`ui/theme/Reorder.kt`), so on Android workspaces (Settings) and presets (Manage presets) are dragged instead of moved with up and down arrows; screen readers keep Move up and Move down. Manage presets lists presets as rows instead of a card each, with full 48dp buttons. Removing a workspace happened at once, with no way back, and took its presets along: it now asks first in both apps, and on Android it moved into the workspace's editor (Remove workspace at the bottom), as presets already did. The error banners on the timer use the shared banner shape (`AppShapes.Group`), the timer and editors keep a readable width on wide windows (`Layout.kt`), and "Dismiss" became "Close" as in the other apps. Windows keeps its up and down buttons: dragging is the Android pattern, and the Windows app follows Fluent. Rejected: Undo instead of a confirmation (the presets go with the workspace, and they are spread over several screens).
 
 ## 2026-10-17: Less help text
+
+_Replaced on 2026-12-04: the shared DESIGN.md was removed; see that entry. Kept for history, not as a rule._
 
 The owner found the app over-explanatory; the shared rule is in `DESIGN.md` ("Wording"): help text only says what the screen can't. Removed: the first-launch banner in Settings on both apps (the timer screen now says what to set up and leads there). Shortened: the sync "not connected" line, the extra-fields hint and (Android) the Dynamic color line. Kept: consequences, privacy notes and setup steps. Rejected: removing every hint (the remaining ones say something the screen doesn't).
 
 ## 2026-10-16: Setup needed fills the timer screen
 
+_Replaced on 2026-12-04: the shared DESIGN.md was removed; see that entry. Kept for history, not as a rule._
+
 Without an API key or a workspace the timer screen showed a small banner above a timer that couldn't start. It was easy to miss, and Material 3 asks an empty screen to say what it means and offer the next step. Both apps now show one centred state instead of the timer: an icon, "Connect to Notion" (or "Add a workspace"), one sentence and an "Open settings" button. Noter for Notion uses the same words for the same setup. Android uses the shared `ui/theme/EmptyState.kt` (`DESIGN.md`, "Empty and setup states"); Windows keeps its Fluent look with the same layout. The choice of step lives in `setupStep.js` / `SetupStep.kt` with tests. Rejected: a larger banner above the timer (still a screen full of controls that do nothing) and opening Settings automatically on first start (surprising, and it hides what the app is for).
 
 ## 2026-10-16: Android: settings as one list, list rows for timers, full touch targets
+
+_Replaced on 2026-12-04: the shared DESIGN.md was removed; see that entry. Kept for history, not as a rule._
 
 A Material 3 audit (owner's request) of the Android app. Settings are one list with section
 headers instead of collapsed cards (shared `SettingsKit.kt`); workspaces are list rows (tap to
@@ -207,6 +227,8 @@ The owner can't review code and can't always test a pull request on the device r
 The owner chose to publish through GitHub Releases again, as before the Google Play entry below. One GitHub Release with the `vX.Y.Z` tag again holds the Windows installer and the signed Android APK; the Play upload job, the AAB and the `PLAY_SERVICE_ACCOUNT_JSON` secret are no longer used. The Android signing key stays the one already in the GitHub secrets, so phones that installed a GitHub APK keep updating. Trade-off: the repository is public, so anyone can download the installer and the APK. Rejected: keeping Play internal testing for Android and run artifacts for Windows (manual downloads, no update notice, and a Play developer account to maintain).
 
 ## Shared design rules have their master copy in the template (2026-10-14)
+
+_Replaced on 2026-12-04: the shared DESIGN.md was removed; see that entry. Kept for history, not as a rule._
 
 `DESIGN.md` was kept identical in the three sibling apps by hand, with no single place to start a change, and the copies had drifted (Snoozer was missing the Loading section; the Tracker for Simkl icon row was out of date in two apps). The android-app template (`wimvdon/android-app`) now holds the master copy; each app keeps a full copy so Claude sessions can read the rules without opening another repository, and only its "This app" section is its own. Rejected: keeping the file only in the template (sessions in an app would have to fetch it every time) and a shared library for the design kit (a new dependency and more setup than three small apps need). The design kit files (`ui/theme/`) stay in the apps.
 

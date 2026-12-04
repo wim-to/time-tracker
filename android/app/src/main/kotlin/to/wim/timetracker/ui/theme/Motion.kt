@@ -16,7 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 
-// Shared design kit: this file is identical in every app apart from the package (see DESIGN.md).
+// Design kit for this app.
 
 /** Material 3 motion tokens (easing and duration), shared by the app's transitions. */
 object Motion {

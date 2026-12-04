@@ -4,7 +4,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 
-// Shared design kit: this file is identical in every app apart from the package (see DESIGN.md).
+// Design kit for this app.
 // Components keep Material 3's own shape scale (MaterialTheme.shapes); these are the app-level
 // containers the scale has no role for.
 

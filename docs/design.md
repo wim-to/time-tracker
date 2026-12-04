@@ -1,0 +1,47 @@
+# Design of Time Tracker for Notion
+
+This app's own design choices. They apply to this app only (see CLAUDE.md, "Decisions stay in this repository"). Everything not covered here follows Material 3 (the material-design-3-ui skill).
+
+- Seed `#F04438` (red), green tertiary (`#16A34A`) for Start when a workspace has no colour.
+- Signature element: the timer. The elapsed time sits on a nine-lobed cookie shape (a
+  Material 3 Expressive shape), on both the idle and the running screen:
+  idle it stands still at 00:00:00; running it turns slowly and springs in when the timer
+  starts, over a slowly breathing glow. No progress ring:
+  a running timer has no target. Start and Stop are Material 3 Expressive medium buttons
+  (56dp, Title Medium label, 24dp icon), round, tightening to 12dp corners while pressed. They
+  sit on the cookie's bottom edge, overlapping it by half their height, as a FAB anchored to a
+  surface does: labelled, full size, and never over the time. Because they sit on the cookie
+  they are never see-through: busy, they keep their colour with a spinner; unavailable, they
+  take a solid grey.
+- Idle and running share one layout, top to bottom: preset chips; the workspace as the
+  screen's title (Headline Small, its colour dot; idle, a button opening the workspace menu,
+  each workspace with its dot); the cookie with Start or Stop; one card (`AppShapes.Group`)
+  holding every timer field; the lists.
+- Presets are made and changed in one place: the pen after the preset chips opens Manage
+  presets (a list row per preset: its name over its workspace with colour dot, a pen to edit
+  and a drag handle to move it within its workspace), with New preset as a dialog action. New and Edit open a full-screen editor: the name
+  on top on its own, then a card (`AppShapes.Group`) with what the preset fills in (workspace,
+  description, extra fields; required ones marked but not enforced); editing adds Remove
+  preset at the bottom, with a confirmation. A new preset starts from the timer form.
+  Before the first preset, a "New preset" chip stands in for the chips.
+- The card's fields are standard outlined fields with the field's name as its own floating
+  label: description, start time (and end time while running), extra fields. Idle, the start
+  time is empty ("Now") unless the user picks one for a timer they forgot to start.
+- List sections (Active timers, Recent time entries) start with a Title Medium heading and
+  are set apart by space, not dividers. Their entries are list rows (at least 56dp high, icon
+  buttons with full 48dp touch targets), not a card each; a recent entry shows its workspace
+  colour as a dot at the start.
+- Preset chips keep Material's 48dp touch target.
+- Start is green and Stop is red whatever the theme or wallpaper colours (a workspace colour
+  replaces the green), so their meaning never depends on Dynamic color.
+- The icon is a round dial in orange → red → magenta with a white elapsed-time slice (35%
+  opaque), a white hand and a white pivot. On Android it sits on a plain white background; on
+  Windows (app, taskbar, installer) it stands on its own, bare, with no background. The tray shows
+  the same dial, grey while idle and in the running workspace's colour. The Android launcher
+  shortcuts show it in the workspace colour on white.
+- The launcher icon comes from `windows/scripts/generate-icons.cjs` (`npm run icons`), which
+  also draws the Windows icons. Edit the artwork there, not the generated XML.
+- The Windows app is built with Fluent. Its timer follows the same order in Fluent
+  terms (Subtitle workspace title as a drop-down button, the time in Title Large on a card with
+  Start or Stop as the card's action, a card with every field; presets made and edited from
+  Manage presets), so the two apps are recognisably the same.

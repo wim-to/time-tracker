@@ -325,7 +325,7 @@ private fun IdleView(
         }
     ) { padding ->
         // Until the API key and a workspace are set, the timer can't do anything: the whole
-        // screen says what to set up instead (DESIGN.md, "Empty and setup states").
+        // screen says what to set up instead (Material 3 empty and setup states).
         if (!uiState.settingsLoaded) return@Scaffold
         SetupStep.of(uiState.settingsLoaded, uiState.signedIn, uiState.workspaces.size)?.let { step ->
             SetupNeeded(step, onNavigateToSettings, Modifier.padding(padding))
