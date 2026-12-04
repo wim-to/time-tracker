@@ -495,6 +495,19 @@ Wim liked the look of another app of his (grouped rounded tiles, bold titles) an
 - **The emulator flows** (`android/scripts/emulator-flows.sh`) follow the new pages and also check that a page stays open when the phone is turned.
 - The Windows app is unchanged. Details are in `docs/design.md`.
 
+## Windows: settings belong to one Notion account (2026-12-04)
+
+A check of every app that works with accounts, after one account's data showed up in another in a different app. On Windows the workspaces, presets, running timer and sync times stayed in the settings file after signing out. Signing in to a different Notion account (or the same user in another Notion workspace, also through **Choose pages**) kept them: the app showed the first account's workspaces and, with sync on, uploaded them as the second account's settings, which the phone then took over. The sync server itself was fine: it files settings under the Notion workspace and user it reads from the token.
+
+- **The settings file records whose they are** (`dataAccount`, "<Notion workspace id>:<Notion user id>", the server's own key). The app asks Notion (`GET /v1/users/me`) before a new sign-in is saved. No change to how the sign-in is stored, to the synced payload or to the worker.
+- **Another account: set aside, not deleted.** The previous account's workspaces, last used workspace and sync times move to `otherAccountsData` and come back when that account signs in again. Rejected: deleting them, because with sync off they would be gone for good after one look at another account. The running timer is not set aside; the app finds it again in Notion.
+- **The same account keeps everything**, as before, also across sign-out.
+- **Not known whose (an install from before this):** the settings are taken to be the account's that is signed in at the first start, or else the first that signs in. Rejected: emptying them, which would wipe every existing install's workspaces once.
+- **If Notion can't be asked, the sign-in fails.** Going on without knowing could mix two accounts.
+- **Requests belong to their sign-in.** A request still under way across a sign-out or new sign-in used to be retried with the new sign-in's token (so the first account's settings could be stored under the second). It now ends as "not signed in"; the UI also ignores late answers for the previous account.
+- This PC's preferences (theme, language, formats, window options, sync on or off) are not the account's and stay.
+- The Android app has its own entry below.
+
 ## Android: another Notion account never gets the previous one's data (2026-12-04)
 
 Signing out kept the workspaces, presets, active timer and sync timestamps on the phone, and signing in did not look at who signed in. A different Notion account then saw the previous account's workspaces and running timer, its settings could be uploaded into the new account's synced settings (when that account had none, or older ones), and the Stop button of a notification left behind would write to the old entry with the new sign-in. The same happened with settings restored from Android's backup.

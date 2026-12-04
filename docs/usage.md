@@ -41,7 +41,7 @@ Until you are signed in and a workspace is set, the timer screen shows **Connect
 
 **Settings** › **Sign in with Notion** (Android: **Settings** › **Notion** › **Sign in with Notion**). Your browser opens Notion's page: choose your workspace, tick the pages and databases the app may use (your Time Entries database, the projects database, and a page for settings sync), and click **Allow**. Back in the app you see **Signed in to <workspace>**.
 
-To share more (or fewer) pages later: **Settings** › **Choose pages** (Android: on the **Notion** page). **Sign out** forgets the sign-in on this device. Your workspaces and presets stay, so you can sign in again; on Android, signing in with a different Notion account removes them from the phone.
+To share more (or fewer) pages later: **Settings** › **Choose pages** (Android: on the **Notion** page). **Sign out** forgets the sign-in on this device. On Windows, your workspaces and presets stay for when you sign in again; if you sign in to a different Notion account (or the same one in another Notion workspace), that account starts with its own workspaces, and the first account's come back when you sign in to it again. On Android your workspaces and presets also stay after signing out; signing in with a different Notion account removes them from the phone.
 
 ### 2.2 Add a workspace
 

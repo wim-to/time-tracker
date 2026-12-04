@@ -6,6 +6,7 @@
 // is retried; when it can't be renewed, the call fails with NOT_SIGNED_IN.
 
 const { NOTION_API_URL } = require('./devSettings.cjs');
+const { accountKeyFrom } = require('./accountData.cjs');
 
 // Always Notion itself, unless main.cjs points a development run at a local mock server
 // (setBaseUrl with devSettings.notionBaseUrl). This file never reads the environment.
@@ -81,6 +82,17 @@ async function notionFetch(auth, method, endpoint, body, { timeoutMs = REQUEST_T
       : 500 * 2 ** attempt;
     await sleep(Math.min(10_000, Math.max(300, backoffMs)));
   }
+}
+
+/**
+ * Which Notion account a sign-in belongs to: "<workspace id>:<user id>" (accountData.cjs).
+ * `fallbackWorkspaceId` is the workspace id the sign-in came with. Throws when Notion can't be
+ * reached or doesn't say.
+ */
+async function accountKey(auth, fallbackWorkspaceId = null) {
+  const key = accountKeyFrom(await notionFetch(auth, 'GET', '/users/me'), fallbackWorkspaceId);
+  if (!key) throw new Error('Notion did not say which account this sign-in belongs to.');
+  return key;
 }
 
 /**
@@ -291,6 +303,7 @@ module.exports = {
   NOT_SIGNED_IN,
   TIMEOUT_MESSAGE,
   notionFetch,
+  accountKey,
   searchDatabases,
   getDatabaseSchema,
   fetchDatabasePages,
