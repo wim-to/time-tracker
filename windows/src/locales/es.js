@@ -126,7 +126,7 @@ export default {
   btnRestartToUpdate: 'Reiniciar',
 
   // Back button
-  titleBack: 'Volver',
+  titleBack: 'Atrás',
   titleSettings: 'Ajustes',
 
   recentEntriesHeading: 'Entradas de tiempo recientes',
