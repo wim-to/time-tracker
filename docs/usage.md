@@ -93,7 +93,7 @@ A Notion row appears with the running status. On Windows the tray stopwatch turn
 Press **Stop**. Unsaved edits are flushed first. The row gets its end time and the *done* status. With rounding, start and end are rounded to the nearest step and the entry lasts at least one step.
 
 Also possible:
-- **Windows:** tray icon › right-click › **Stop timer**. Unsaved edits are saved first here too, and when you pick **Stop and start new**.
+- **Windows:** tray icon › right-click › **Stop timer**. Unsaved edits are saved first here too, and when you pick **Stop and start new**. Both also check the required fields, like **Stop**: while one is empty the timer keeps running, the window opens on the timer and the message says what to fill in.
 - **Android:** **Stop** in the notification, even with the app closed.
 
 ### Lists on the timer screen

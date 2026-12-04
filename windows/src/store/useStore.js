@@ -88,6 +88,27 @@ export function setPendingEditsFlusher(flusher) {
   pendingEditsFlusher = typeof flusher === 'function' ? flusher : null;
 }
 
+// The same view also registers a function that returns those unsaved values
+// ({ description, extraValues }), so the required-field check before stopping looks at what
+// is on screen, not at what was last saved.
+let pendingEditsReader = null;
+/** Registers (or, with null, removes) the function that returns the timer view's unsaved values. */
+export function setPendingEditsReader(reader) {
+  pendingEditsReader = typeof reader === 'function' ? reader : null;
+}
+
+/**
+ * Why a running entry may not be stopped yet: the translation key of the message to show, or
+ * null when it may. A workspace can require a description, and extra fields can be required.
+ */
+export function stopBlockedReason({ descriptionRequired, description, extraFieldDefs, extraValues }) {
+  if (descriptionRequired && !(description ?? '').trim()) return 'toastDescriptionBeforeStopping';
+  const missingRequired = (extraFieldDefs || []).some(
+    (def) => def.required && buildPropertyValue(def.type, extraValues?.[def.name]) === null
+  );
+  return missingRequired ? 'toastRequiredBeforeStopping' : null;
+}
+
 /**
  * The input definitions for a workspace's extra properties: the live Notion type of each
  * configured property plus the options it can be set to. Used by the timer form and the
@@ -932,8 +953,35 @@ export const useStore = create((set, get) => ({
     return (await pendingEditsFlusher()) !== false;
   },
 
+  /**
+   * The required-field check every way of stopping shares (the Stop button, the tray's "Stop
+   * timer", "Stop and start new"). Resolves true when the running entry may be stopped.
+   * Otherwise the entry stays running, the timer view comes up (the tray and a preset can
+   * ask while Settings is open) and a message says what to fill in.
+   */
+  checkRequiredBeforeStop: () => {
+    const state = get();
+    if (!state.timer.running) return true;
+    const drafts = pendingEditsReader ? pendingEditsReader() : null;
+    const workspace = state.workspaces.find(
+      (w) => w.id === (state.timer.workspaceId ?? state.selectedWorkspaceId)
+    );
+    const reason = stopBlockedReason({
+      descriptionRequired: !!workspace?.descriptionRequired,
+      description: drafts?.description ?? state.description,
+      extraFieldDefs: state.extraFieldDefs,
+      extraValues: drafts?.extraValues ?? state.extraValues,
+    });
+    if (!reason) return true;
+    set({ view: 'timer' });
+    state.addToast({ type: 'error', message: t(reason) });
+    return false;
+  },
+
   /** _stopActivePage, after saving the timer view's unsaved edits. Used by "Stop and start new". */
   _saveEditsAndStopActivePage: async () => {
+    // Checked before saving, so a refused stop writes nothing.
+    if (!get().checkRequiredBeforeStop()) return false;
     if (!(await get().flushPendingEdits())) return false;
     return get()._stopActivePage();
   },
@@ -941,6 +989,7 @@ export const useStore = create((set, get) => ({
   /** "Stop timer" in the tray menu: saves unsaved edits, then stops like the Stop button. */
   stopTimerFromTray: async () => {
     if (!get().timer.running || get().isStopping) return;
+    if (!get().checkRequiredBeforeStop()) return;
     if (!(await get().flushPendingEdits())) return;
     await get().stopTimer();
   },
@@ -955,6 +1004,7 @@ export const useStore = create((set, get) => ({
   _stopActivePage: async (manualEnd = null) => {
     const { timer, addToast } = get();
     if (!timer.running) return true;
+    if (!get().checkRequiredBeforeStop()) return false;
 
     // The timer's own workspace decides the rounding, not whichever one the
     // picker happens to be showing.

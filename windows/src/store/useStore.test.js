@@ -328,6 +328,110 @@ test('"Stop and start new" saves unsaved edits before it stops the running timer
   }
 });
 
+test('stopBlockedReason names what still has to be filled in before stopping', async () => {
+  const { stopBlockedReason } = await import('./useStore.js');
+  const defs = [
+    { name: 'Client', type: 'rich_text', required: true },
+    { name: 'Note', type: 'rich_text' },
+  ];
+  const filled = { Client: 'Acme', Note: '' };
+  assert.equal(
+    stopBlockedReason({ descriptionRequired: true, description: '  ', extraFieldDefs: defs, extraValues: filled }),
+    'toastDescriptionBeforeStopping'
+  );
+  assert.equal(
+    stopBlockedReason({ descriptionRequired: false, description: '', extraFieldDefs: defs, extraValues: filled }),
+    null
+  );
+  assert.equal(
+    stopBlockedReason({ descriptionRequired: true, description: 'Call', extraFieldDefs: defs, extraValues: { Client: '' } }),
+    'toastRequiredBeforeStopping'
+  );
+  assert.equal(
+    stopBlockedReason({ descriptionRequired: true, description: 'Call', extraFieldDefs: defs, extraValues: filled }),
+    null
+  );
+  // An optional field may stay empty.
+  assert.equal(stopBlockedReason({ extraFieldDefs: [{ name: 'Note', type: 'rich_text' }], extraValues: {} }), null);
+});
+
+const requiredState = (overrides = {}) => {
+  const base = runningState();
+  return {
+    ...base,
+    workspaces: [{ ...base.workspaces[0], descriptionRequired: true }],
+    extraFieldDefs: [{ name: 'Client', type: 'rich_text', options: [], required: true }],
+    ...overrides,
+  };
+};
+
+test('every way of stopping refuses while a required field is empty, and says so on the timer screen', async () => {
+  const { useStore, setPendingEditsFlusher } = await import('./useStore.js');
+  const { api } = quietApi();
+  const order = [];
+  api.stopTimeEntry = async () => { order.push('stop'); return { ok: true }; };
+  setPendingEditsFlusher(async () => { order.push('flush'); return true; });
+  const lastToast = () => useStore.getState().toasts.at(-1);
+  try {
+    // The tray's "Stop timer", picked while Settings is open, without a description.
+    useStore.setState(requiredState({ description: '', view: 'settings' }));
+    await useStore.getState().stopTimerFromTray();
+    assert.deepEqual(order, []);
+    assert.equal(useStore.getState().timer.running, true);
+    assert.equal(useStore.getState().view, 'timer');
+    assert.equal(lastToast().type, 'error');
+    assert.match(lastToast().message, /description/i);
+
+    // "Stop and start new" with a required extra field left empty.
+    useStore.setState(requiredState({ extraValues: { Client: '' }, view: 'settings' }));
+    useStore.getState().onPlusButtonClicked();
+    await useStore.getState().pendingStartAction();
+    assert.deepEqual(order, []);
+    assert.equal(useStore.getState().timer.running, true);
+    assert.equal(useStore.getState().view, 'timer');
+    assert.match(lastToast().message, /required/i);
+
+    // The Stop button's own path (stopTimer) is held to the same check.
+    useStore.setState(requiredState({ description: '' }));
+    await useStore.getState().stopTimer();
+    assert.deepEqual(order, []);
+    assert.equal(useStore.getState().timer.running, true);
+    assert.equal(useStore.getState().isStopping, false);
+
+    // Everything filled in: the tray stops the timer as before.
+    useStore.setState(requiredState());
+    await useStore.getState().stopTimerFromTray();
+    assert.deepEqual(order, ['flush', 'stop']);
+    assert.equal(useStore.getState().timer.running, false);
+  } finally {
+    setPendingEditsFlusher(null);
+  }
+});
+
+test('the required-field check looks at what is typed on the timer screen, not at what was last saved', async () => {
+  const { useStore, setPendingEditsReader } = await import('./useStore.js');
+  const { api } = quietApi();
+  let stops = 0;
+  api.stopTimeEntry = async () => { stops += 1; return { ok: true }; };
+  try {
+    // Saved description present, but emptied on screen: refused.
+    useStore.setState(requiredState());
+    setPendingEditsReader(() => ({ description: '', extraValues: { Client: 'Acme' } }));
+    await useStore.getState().stopTimerFromTray();
+    assert.equal(stops, 0);
+    assert.equal(useStore.getState().timer.running, true);
+
+    // Nothing saved yet, but typed on screen: allowed.
+    useStore.setState(requiredState({ description: '', extraValues: { Client: '' } }));
+    setPendingEditsReader(() => ({ description: 'Call', extraValues: { Client: 'Acme' } }));
+    await useStore.getState().stopTimerFromTray();
+    assert.equal(stops, 1);
+    assert.equal(useStore.getState().timer.running, false);
+  } finally {
+    setPendingEditsReader(null);
+  }
+});
+
 test('a preset picked while a timer runs shows its question on the timer screen', async () => {
   const { useStore } = await import('./useStore.js');
   quietApi();
