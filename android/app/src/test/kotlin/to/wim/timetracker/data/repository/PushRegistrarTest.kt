@@ -95,6 +95,19 @@ class PushRegistrarTest {
     }
 
     @Test
+    fun `another account signing in gets a new address and the old one reaches no phone`() = runBlocking {
+        val f = Fake()
+        f.registrar.update()
+        // Firebase hands out a new address after the old one is deleted.
+        f.registrar.accountChanged().also { f.pushToken = "push-2" }
+        assertEquals(1, f.deleted)
+        assertEquals(listOf("register push-1"), f.calls)
+        f.registrar.update()
+        assertEquals(listOf("register push-1", "register push-2"), f.calls)
+        assertEquals("push-2", f.stored)
+    }
+
+    @Test
     fun `a new address is registered only while wanted`() = runBlocking {
         val f = Fake()
         f.registrar.onNewToken("push-2")

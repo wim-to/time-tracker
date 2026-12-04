@@ -13,7 +13,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileS
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { buildReport, findByLabel, findCard, findOption, parseSteps, pickPageTarget, settingsFolder, shotName, textShown } from './screenshots-lib.mjs';
+import { backdrop, buildReport, findByLabel, findCard, findOption, parseSteps, pickPageTarget, settingsFolder, shotName, textShown } from './screenshots-lib.mjs';
 
 const APP_DIR = resolve(import.meta.dirname, '..');
 const OUT = resolve(process.argv[2] || 'screenshots-out');
@@ -176,6 +176,13 @@ async function step(flow, name, detail, check) {
   await sleep(250);
   shotCount += 1;
   const shot = shotName(shotCount, flow, name);
+  try {
+    // What Windows would paint behind the transparent (Mica) parts of the page: see backdrop().
+    const dark = await evaluate("matchMedia('(prefers-color-scheme: dark)').matches");
+    await cdp.send('Emulation.setDefaultBackgroundColorOverride', { color: backdrop(dark === true) });
+  } catch {
+    // An older Chromium without this command: the picture is still taken, on white.
+  }
   try {
     const picture = await cdp.send('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(SHOTS, shot), Buffer.from(picture.data, 'base64'));

@@ -99,6 +99,14 @@ export const slug = (text) =>
 export const shotName = (n, flow, step) => `${String(n).padStart(2, '0')}-${slug(flow)}-${slug(step)}.png`;
 
 /**
+ * Windows paints Mica behind the transparent page. A screenshot holds the page alone, so that
+ * part would come out white, also in dark. This is the colour Windows shows when Mica is off.
+ * @param {boolean} dark
+ * @returns {{r: number, g: number, b: number, a: number}} for Emulation.setDefaultBackgroundColorOverride
+ */
+export const backdrop = (dark) => (dark ? { r: 32, g: 32, b: 32, a: 1 } : { r: 243, g: 243, b: 243, a: 1 });
+
+/**
  * @param {string} text the contents of steps.jsonl: one JSON object per line
  * @returns {{status: 'OK' | 'FAIL', flow: string, step: string, detail: string, shot: string}[]}
  */

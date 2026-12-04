@@ -70,7 +70,13 @@ export async function identify(token, fetchImpl = fetch, now = Date.now()) {
   return { key };
 }
 
-/** A payload worth storing: an object with an ISO `updatedAt` and a `workspaces` list. */
+/** How far ahead of the server's clock a device's `updatedAt` may be. */
+export const CLOCK_SKEW_MS = 10 * 60 * 1000;
+
+/** True when `updatedAt` lies further in the future than a slightly fast clock explains. */
+const isFromTheFuture = (updatedAt, now) => !(Date.parse(updatedAt) <= now + CLOCK_SKEW_MS);
+
+/** A payload worth storing: an object with an ISO `updatedAt` and a `workspaces` list of objects. */
 export function isValidPayload(payload) {
   return (
     !!payload &&
@@ -78,7 +84,8 @@ export function isValidPayload(payload) {
     !Array.isArray(payload) &&
     typeof payload.updatedAt === 'string' &&
     /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(payload.updatedAt) &&
-    Array.isArray(payload.workspaces)
+    Array.isArray(payload.workspaces) &&
+    payload.workspaces.every((w) => !!w && typeof w === 'object' && !Array.isArray(w))
   );
 }
 
@@ -86,7 +93,7 @@ export function isValidPayload(payload) {
  * One request against one user's stored settings. `storage` has get/put/delete (a Durable
  * Object's storage, or a Map-like fake in tests). Newer `updatedAt` wins, as in the apps.
  */
-export async function settingsOperation(storage, method, body) {
+export async function settingsOperation(storage, method, body, now = Date.now()) {
   if (method === 'GET') {
     return json(200, { payload: (await storage.get(STORAGE_KEY)) ?? null });
   }
@@ -99,8 +106,12 @@ export async function settingsOperation(storage, method, body) {
   if (method === 'PUT') {
     const payload = body?.payload;
     if (!isValidPayload(payload)) return json(400, { error: 'invalid_payload' });
+    // "Newer wins" trusts the devices' clocks. A date far ahead (a PC set to the wrong year) would
+    // win from every later change of every other device, so it is refused, and one that was stored
+    // before this check gives way to the next push.
+    if (isFromTheFuture(payload.updatedAt, now)) return json(400, { error: 'clock_ahead' });
     const stored = await storage.get(STORAGE_KEY);
-    if (stored && stored.updatedAt >= payload.updatedAt) {
+    if (stored && !isFromTheFuture(stored.updatedAt, now) && stored.updatedAt >= payload.updatedAt) {
       return json(409, { accepted: false, payload: stored });
     }
     await storage.put(STORAGE_KEY, payload);

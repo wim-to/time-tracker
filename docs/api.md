@@ -165,7 +165,7 @@ The installation folder is `time-tracker` for new installs, `notion-timer` when 
 | `POST /token` `{code, state, verifier}` | Checks that sha256(verifier) matches the challenge in `state`, then asks Notion for the tokens with the client secret. Answers `{access_token, refresh_token, workspace_id, workspace_name, bot_id}`, or 400 `{error}`. |
 | `POST /refresh` `{refresh_token}` | Renews the tokens. 400 `{error: "invalid_grant"}` means: sign in again; 502 means Notion had trouble (the app keeps its sign-in). |
 | `GET /settings` | With `Authorization: Bearer <Notion token>`. Answers `{payload}` (`null` when nothing is stored). |
-| `PUT /settings` `{payload}` | Stores the payload if its `updatedAt` is newer than the stored one: `{accepted: true, payload}`. Otherwise 409 `{accepted: false, payload: <stored>}`, which the app applies. 400 for an invalid payload, 413 above 256 KB. |
+| `PUT /settings` `{payload}` | Stores the payload if its `updatedAt` is newer than the stored one: `{accepted: true, payload}`. Otherwise 409 `{accepted: false, payload: <stored>}`, which the app applies. 400 for an invalid payload, 400 `{error: "clock_ahead"}` when `updatedAt` is more than ten minutes ahead of the server's clock (a stored copy that far ahead gives way to the next push), 413 above 256 KB. |
 | `DELETE /settings` | Removes the stored payload, and this user's registered phones. |
 | `PUT /devices` `{token}` | A phone registers its Firebase push token (Android, while signed in with sync on). At most 10 per user; the oldest go first. |
 | `DELETE /devices` `{token}` | Removes it (sync turned off, or sign-out). |

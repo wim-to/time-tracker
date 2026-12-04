@@ -191,6 +191,20 @@ class NotionSessionTest {
     }
 
     @Test
+    fun `an owner recorded without its user learns the user, so a colleague in the same workspace is someone else`() = runBlocking {
+        val alice: suspend (String) -> String? = { "alice" }
+        val data = FakeAccountData(AccountKey("w1", null))
+        NotionSession(MemoryStore(signedIn), FakeApi(), data, alice).claimAccountData()
+        assertEquals(AccountKey("w1", "alice"), data.owner)
+        assertEquals(false, data.owner!!.sameAccountAs(AccountKey("w1", "bob")))
+
+        // Offline: stays as it was, and is asked again at the next start.
+        val offline = FakeAccountData(AccountKey("w1", null))
+        NotionSession(MemoryStore(signedIn), FakeApi(), offline) { throw Exception("offline") }.claimAccountData()
+        assertEquals(AccountKey("w1", null), offline.owner)
+    }
+
+    @Test
     fun `cancelling on Notion's page or an unexpected link does nothing`() = runBlocking {
         val store = MemoryStore()
         val api = FakeApi()
