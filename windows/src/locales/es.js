@@ -38,12 +38,12 @@ export default {
   titleDeleteWorkspaceDisabled: 'Detenga el temporizador primero',
   titleMoveUp: 'Subir',
   titleMoveDown: 'Bajar',
-  btnAddWorkspace: '+ Añadir espacio',
+  btnAddWorkspace: 'Añadir espacio',
   labelAlwaysOnTop: 'Mantener ventana en primer plano',
   labelStartWithWindows: 'Iniciar con Windows',
   labelNotionActions: 'Acciones de Notion',
-  labelShowNotionLink: 'Mostrar enlace «Abrir en Notion» en temporizadores activos/recientes',
-  labelShowArchiveAction: 'Mostrar acción de archivar en temporizadores activos/recientes',
+  labelShowNotionLink: 'Mostrar enlace «Abrir en Notion»',
+  labelShowArchiveAction: 'Mostrar acción de archivar',
 
   // Notion-page sync
   labelSync: 'Sincronización',
@@ -80,7 +80,7 @@ export default {
   loadingProperties: 'Cargando…',
   sectionExtraFields: 'Campos adicionales (opcional)',
   hintExtraFields: 'Hasta cinco campos más, para rellenar en el temporizador.',
-  btnAddExtraField: '+ Añadir campo',
+  btnAddExtraField: 'Añadir campo',
   titleRemoveExtraField: 'Eliminar campo',
   placeholderSelectField: 'Seleccionar campo…',
   labelRequiredField: 'Requerido',
@@ -126,7 +126,6 @@ export default {
   btnRestartToUpdate: 'Reiniciar',
 
   // Back button
-  btnBack: '←',
   titleBack: 'Volver',
   titleSettings: 'Ajustes',
 
@@ -149,7 +148,7 @@ export default {
 
   // Theme
   labelTheme: 'Apariencia',
-  theme_auto: 'Auto',
+  theme_auto: 'Sistema',
   theme_light: 'Claro',
   theme_dark: 'Oscuro',
 
@@ -200,4 +199,16 @@ export default {
   labelTimeFormat: 'Formato de hora',
   opt12h: '12 horas (AM/PM)',
   opt24h: '24 horas',
+
+  // Settings hub, switches and summaries
+  hintNotionActions: 'En temporizadores activos y recientes.',
+  switchOn: 'Activado',
+  switchOff: 'Desactivado',
+  labelThemeMode: 'Tema',
+  groupWindows: 'Windows',
+  summaryNotSignedIn: 'Sesión no iniciada',
+  summaryNotionLink: 'Enlace «Abrir en Notion»',
+  summaryArchive: 'archivar',
+  summarySyncOn: 'Activado en este dispositivo',
+  summarySyncOff: 'Desactivado en este dispositivo',
 };

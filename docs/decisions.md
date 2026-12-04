@@ -1,5 +1,23 @@
 # Technical decisions
 
+## 2026-12-04: The Windows app looks like Windows 11 Settings (Fluent 2)
+
+The owner approved mock-ups of the Windows app in the Fluent 2 style of the Windows 11 Settings
+app. Settings is now a hub of setting cards; Notion, Workspaces, Notion entry actions, Appearance
+and Sync each open their own page with a back arrow and the path "Settings › Page" (Back and
+Escape: page to hub, hub to timer). Settings that take effect at once are switches with "On" or
+"Off" beside them; check boxes remain only in the workspace form, which is saved with Save. The
+theme that follows the device is called "System" in every language (it was "Auto"). On the timer,
+each field has an icon in front instead of a label above, a workspace is an 8px dot instead of a
+coloured stripe, presets are buttons with 4px corners, and no text is smaller than 12px. Warnings
+and errors inside a screen are message bars. The set-up screens show one icon, one title, one
+sentence and one button. No new dependency: the icons come from `@fluentui/react-icons`, which the
+app already used, and the controls are the app's own small components on the existing `--fl-*`
+colours (one colour added, `--fl-warning`, for the warning icon). Nothing changed in what is
+stored, synced or sent. The Android app keeps Material 3. Details: `docs/design.md`. Rejected:
+`@fluentui/react-components` for the controls (a large new dependency for a 340 px window); one
+long Settings screen with headings (the old layout, too much scrolling in a small window).
+
 ## 2026-12-04: No shared DESIGN.md; this app's decisions stay in this app
 
 `DESIGN.md` was a copy of design rules shared with the sibling apps, and choices made while

@@ -83,7 +83,7 @@ screenshot first: a screen that was still loading is a timing problem in the scr
 
 ## What is covered
 
-All tests are unit tests. Windows: 45 tests across 8 files:
+All tests are unit tests. Windows: 139 tests across 22 files, among them:
 
 | File | Covers |
 |---|---|
@@ -94,6 +94,7 @@ All tests are unit tests. Windows: 45 tests across 8 files:
 | `src/lib/presets.test.js` | Untitled presets get their description or the workspace name; workspaces without presets are untouched |
 | `src/lib/descriptionAutoSave.test.js` | A running timer's description is auto-saved only when it really changed; spaces and an emptied field don't trigger a save |
 | `src/lib/setupStep.test.js` | Which setup screen the timer shows: sign in when not signed in, add a workspace without one, nothing once both are set or while settings load |
+| `src/lib/settingsPages.test.js` | Windows Settings: which pages the hub opens, where Back leads (page to hub, hub to timer), when Escape counts as Back (not in a field, a list or a dialog), the line each card shows; every language file has the same strings, no em dash, and the shared word for the theme that follows the device |
 | `src/lib/schema.test.js` | Which configured extra fields count as missing (not in the schema, or not writable), for the warning on the timer screen (same rule as Android) |
 | `src/lib/syncDecision.test.js` | Settings sync: pull newer server settings, push unsynced local edits, fill an empty server, never push from an empty new install |
 | `electron/settingsSync.test.cjs` | Sync server calls with the Notion token; a refused push returns the newer copy; 401 renews the token once; errors; payload check for IPC |
@@ -120,10 +121,15 @@ on pull requests and is not a required check. A run takes a few minutes. It buil
 
 It covers what is on screen **without signing in** (a fresh settings folder, signed out):
 
-- the first start (signed out, the app opens Settings: the Notion sign-in, Sync, Workspaces with
-  "+ Add workspace" switched off) and Back to the set-up screen "Connect to Notion";
-- two check boxes that flip ("Keep window on top", "Show Open in Notion link");
-- dark and light appearance and English and Dutch, each shown on Settings and on the set-up screen.
+- the first start (signed out, the app opens Settings: the hub with its five cards and the two
+  switches under "Windows");
+- a switch on the hub that flips ("Keep window on top");
+- the pages behind the cards: Notion (the sign-in button), Workspaces ("Add workspace" switched
+  off), Notion entry actions (a switch that flips), Appearance and Sync (its switch is off and
+  can't be used while signed out);
+- the way back: the back arrow and Escape lead from a page to the hub, the back arrow on the hub
+  to the set-up screen "Connect to Notion";
+- dark and light appearance and English and Dutch, each shown on the hub and on the set-up screen.
 
 The window is a fixed 340 x 620 widget, so there is no narrow or wide variant. **Not covered:**
 everything that needs a Notion sign-in: the timer, workspaces and their settings, recent entries,
@@ -139,7 +145,8 @@ whenever you like.
 **How it works.** No new dependency: the script starts Electron with Chromium's
 `--remote-debugging-port` and drives the page over the Chrome DevTools Protocol, with Node's
 built-in `fetch` and `WebSocket` (Node 22 or newer). It finds buttons by their visible text or
-aria-label, so a step like `click('Open settings')` reads like what a person does. The pictures show
+aria-label and a setting card by its title, so a step like `click('Open settings')` or
+`openCard('Appearance')` reads like what a person does. The pictures show
 the page inside the window, not the Windows title bar. The logic that needs no window (finding the
 app's page, matching labels, the report table, where the settings folder is) is in
 `screenshots-lib.mjs` and unit tested in `screenshots-lib.test.mjs`. Add a step to the walk for

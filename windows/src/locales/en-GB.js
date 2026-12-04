@@ -38,12 +38,12 @@ export default {
   titleDeleteWorkspaceDisabled: 'Stop the timer first',
   titleMoveUp: 'Move up',
   titleMoveDown: 'Move down',
-  btnAddWorkspace: '+ Add workspace',
+  btnAddWorkspace: 'Add workspace',
   labelAlwaysOnTop: 'Keep window on top',
   labelStartWithWindows: 'Start with Windows',
   labelNotionActions: 'Notion entry actions',
-  labelShowNotionLink: 'Show “Open in Notion” link on active/recent timers',
-  labelShowArchiveAction: 'Show archive action on active/recent timers',
+  labelShowNotionLink: 'Show “Open in Notion” link',
+  labelShowArchiveAction: 'Show archive action',
 
   // Notion-page sync
   labelSync: 'Sync',
@@ -80,7 +80,7 @@ export default {
   loadingProperties: 'Loading…',
   sectionExtraFields: 'Extra fields (optional)',
   hintExtraFields: 'Up to five more fields, filled in on the timer.',
-  btnAddExtraField: '+ Add field',
+  btnAddExtraField: 'Add field',
   titleRemoveExtraField: 'Remove field',
   placeholderSelectField: 'Select field…',
   labelRequiredField: 'Required',
@@ -100,7 +100,7 @@ export default {
   rounding10: 'Round to nearest 10 minutes',
   rounding15: 'Round to nearest 15 minutes',
   workspaceRoundingHint: 'Times you enter by hand are rounded too.',
-  labelWorkspaceColor: 'Workspace colour',
+  labelWorkspaceColor: 'Workspace color',
   btnApplyColor: 'Apply',
   saveIncompleteHint: 'Fill in all fields before saving.',
   btnCancel: 'Cancel',
@@ -126,7 +126,6 @@ export default {
   btnRestartToUpdate: 'Restart',
 
   // Back button
-  btnBack: '←',
   titleBack: 'Back',
   titleSettings: 'Settings',
 
@@ -149,7 +148,7 @@ export default {
 
   // Theme
   labelTheme: 'Appearance',
-  theme_auto: 'Auto',
+  theme_auto: 'System',
   theme_light: 'Light',
   theme_dark: 'Dark',
 
@@ -200,4 +199,16 @@ export default {
   labelTimeFormat: 'Time format',
   opt12h: '12-hour (AM/PM)',
   opt24h: '24-hour',
+
+  // Settings hub, switches and summaries
+  hintNotionActions: 'On active and recent timers.',
+  switchOn: 'On',
+  switchOff: 'Off',
+  labelThemeMode: 'Theme',
+  groupWindows: 'Windows',
+  summaryNotSignedIn: 'Not signed in',
+  summaryNotionLink: 'Open in Notion link',
+  summaryArchive: 'archive',
+  summarySyncOn: 'On for this device',
+  summarySyncOff: 'Off for this device',
 };

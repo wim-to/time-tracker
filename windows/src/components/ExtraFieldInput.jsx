@@ -1,40 +1,73 @@
-import { t } from '../lib/i18n.js';
+import {
+  Calendar20Regular,
+  CheckboxChecked20Regular,
+  Folder20Regular,
+  Link20Regular,
+  Mail20Regular,
+  NumberSymbol20Regular,
+  Person20Regular,
+  Phone20Regular,
+  Tag20Regular,
+  TagMultiple20Regular,
+  TextT20Regular,
+} from '@fluentui/react-icons';
 import SearchableSelect from './SearchableSelect.jsx';
+import FieldRow from './FieldRow.jsx';
+import { field, fieldError } from './ui.js';
+
+// The icon in front of a field, by its Notion property type.
+const ICONS = {
+  number: NumberSymbol20Regular,
+  date: Calendar20Regular,
+  checkbox: CheckboxChecked20Regular,
+  select: Tag20Regular,
+  status: Tag20Regular,
+  multi_select: TagMultiple20Regular,
+  people: Person20Regular,
+  relation: Folder20Regular,
+  url: Link20Regular,
+  files: Link20Regular,
+  email: Mail20Regular,
+  phone_number: Phone20Regular,
+};
 
 /**
  * Renders the right input for one extra field, based on its Notion property
- * type. `def` is { name, type, options } from the store; the label is the
- * property's own (user-chosen) name, so it needs no translation.
+ * type. `def` is { name, type, options } from the store. The field's name is the
+ * property's own (user-chosen) name, so it needs no translation: it is the tooltip, the
+ * placeholder while the field is empty and the name screen readers get. A date and a
+ * multi-select cannot show a placeholder, so they keep the name as a caption.
  * Pass `error={true}` to highlight the field red (required field not filled).
  */
 export default function ExtraFieldInput({ def, value, onChange, disabled, error }) {
-  const borderClass = error ? 'border-danger' : 'border-stroke';
-  const inputClass = `w-full bg-control border ${borderClass} rounded-md px-3 py-2 text-sm placeholder-fg3`;
+  // A required field is marked with *, as on Android.
+  const label = def.required ? `${def.name} *` : def.name;
+  const inputClass = `${error ? fieldError : field} w-full`;
+  const common = { disabled, 'aria-label': def.name, 'aria-required': def.required || undefined };
+  const text = (type, placeholder = label) => (
+    <input
+      type={type}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      className={inputClass}
+      {...common}
+    />
+  );
 
-  const input = () => {
-    switch (def.type) {
-      case 'number':
-        return (
-          <input
-            type="number"
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            disabled={disabled}
-            className={inputClass}
-          />
-        );
-      case 'date':
-        return (
-          <input
-            type="datetime-local"
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            disabled={disabled}
-            className={inputClass}
-          />
-        );
-      case 'checkbox':
-        return (
+  let caption = false;
+  let input;
+  switch (def.type) {
+    case 'number':
+      input = text('number');
+      break;
+    case 'date':
+      caption = true;
+      input = text('datetime-local');
+      break;
+    case 'checkbox':
+      input = (
+        <label className="flex items-center gap-2 min-h-8 text-sm cursor-pointer">
           <input
             type="checkbox"
             checked={!!value}
@@ -42,114 +75,78 @@ export default function ExtraFieldInput({ def, value, onChange, disabled, error 
             disabled={disabled}
             className="accent-accent"
           />
-        );
-      case 'select':
-      case 'status':
-      case 'people':
-      case 'relation': {
-        const byId = def.type === 'people' || def.type === 'relation';
-        const selectOpts = def.options.map((o) => ({
-          value: byId ? o.id : o.name,
-          label: o.name,
-        }));
-        return (
-          <SearchableSelect
-            value={value}
-            onChange={onChange}
-            options={selectOpts}
-            placeholder={t('placeholderSelect')}
-            disabled={disabled}
-            triggerClass={`bg-control ${error ? 'border-danger' : ''}`}
-            className="w-full"
-          />
-        );
-      }
-      case 'multi_select':
-        return (
-          <div className={`flex flex-wrap gap-1 ${error ? 'rounded-md ring-1 ring-danger p-1' : ''}`}>
-            {def.options.map((o) => {
-              const active = value.includes(o.name);
-              return (
-                <button
-                  key={o.name}
-                  onClick={() =>
-                    onChange(active ? value.filter((n) => n !== o.name) : [...value, o.name])
-                  }
-                  disabled={disabled}
-                  className={`px-2 py-1 rounded-md text-xs border transition-colors ${
-                    active
-                      ? 'bg-accent border-accent text-on-accent'
-                      : 'bg-control border-stroke text-fg1 hover:bg-control-hover'
-                  }`}
-                >
-                  {o.name}
-                </button>
-              );
-            })}
-          </div>
-        );
-      case 'url':
-      case 'files':
-        return (
-          <input
-            type="url"
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder="https://…"
-            disabled={disabled}
-            className={inputClass}
-          />
-        );
-      case 'email':
-        return (
-          <input
-            type="email"
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            disabled={disabled}
-            className={inputClass}
-          />
-        );
-      case 'phone_number':
-        return (
-          <input
-            type="tel"
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            disabled={disabled}
-            className={inputClass}
-          />
-        );
-      default:
-        return (
-          <input
-            type="text"
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            disabled={disabled}
-            className={inputClass}
-          />
-        );
+          <span className={error ? 'text-danger' : 'text-fg1'}>{label}</span>
+        </label>
+      );
+      break;
+    case 'select':
+    case 'status':
+    case 'people':
+    case 'relation': {
+      const byId = def.type === 'people' || def.type === 'relation';
+      const selectOpts = def.options.map((o) => ({
+        value: byId ? o.id : o.name,
+        label: o.name,
+      }));
+      input = (
+        <SearchableSelect
+          value={value}
+          onChange={onChange}
+          options={selectOpts}
+          placeholder={label}
+          disabled={disabled}
+          error={error}
+          ariaLabel={def.name}
+          className="w-full"
+        />
+      );
+      break;
     }
-  };
-
-  const labelClass = `text-xs ${error ? 'text-danger' : 'text-fg2'}`;
-  // A required field is marked with *, as on Android.
-  const label = def.required ? `${def.name} *` : def.name;
-
-  if (def.type === 'checkbox') {
-    return (
-      <label className="flex items-center gap-2 text-sm cursor-pointer">
-        {input()}
-        <span className={labelClass}>{label}</span>
-      </label>
-    );
+    case 'multi_select':
+      caption = true;
+      input = (
+        <div role="group" aria-label={def.name} className={`flex flex-wrap gap-1 ${error ? 'rounded-md ring-1 ring-danger p-1' : ''}`}>
+          {def.options.map((o) => {
+            const active = value.includes(o.name);
+            return (
+              <button
+                key={o.name}
+                type="button"
+                aria-pressed={active}
+                onClick={() =>
+                  onChange(active ? value.filter((n) => n !== o.name) : [...value, o.name])
+                }
+                disabled={disabled}
+                className={`min-h-6 px-2 py-0.5 rounded-md text-xs border transition-colors ${
+                  active
+                    ? 'bg-accent border-accent text-on-accent'
+                    : 'bg-control border-stroke text-fg1 hover:bg-control-hover'
+                }`}
+              >
+                {o.name}
+              </button>
+            );
+          })}
+        </div>
+      );
+      break;
+    case 'url':
+    case 'files':
+      input = text('url');
+      break;
+    case 'email':
+      input = text('email');
+      break;
+    case 'phone_number':
+      input = text('tel');
+      break;
+    default:
+      input = text('text');
   }
 
   return (
-    <div>
-      <label className={`block mb-1 ${labelClass}`}>{label}</label>
-      {input()}
-    </div>
+    <FieldRow icon={ICONS[def.type] || TextT20Regular} label={label} error={error} caption={caption}>
+      {input}
+    </FieldRow>
   );
 }

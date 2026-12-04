@@ -41,7 +41,28 @@ This app's own design choices. They apply to this app only (see CLAUDE.md, "Deci
   shortcuts show it in the workspace colour on white.
 - The launcher icon comes from `windows/scripts/generate-icons.cjs` (`npm run icons`), which
   also draws the Windows icons. Edit the artwork there, not the generated XML.
-- The Windows app is built with Fluent. Its timer follows the same order in Fluent
-  terms (Subtitle workspace title as a drop-down button, the time in Title Large on a card with
-  Start or Stop as the card's action, a card with every field; presets made and edited from
-  Manage presets), so the two apps are recognisably the same.
+- The Windows app does not follow Material: it follows Fluent 2 and the Windows 11 Settings app,
+  with the colours of `windows/src/index.css` (`--fl-*`). Its timer keeps the same order as on
+  Android, so the two apps are recognisably the same. These are this app's choices for Windows:
+  - **Timer.** A card with the workspace (a drop-down with the workspace's colour dot), the
+    elapsed time (40px, the largest thing on screen) and Start or Stop beside it; the button moves
+    to its own line when the word doesn't fit. Below it a card with every field: an icon in front
+    of each field instead of a label above it (the icon's tooltip and the field's accessible name
+    say what it is; the field's placeholder is the name of the Notion column). Then the presets as
+    buttons with 4px corners, then Active timers and Recent time entries as lists in a card.
+  - **Colour.** A workspace is shown as an 8px dot, never as a stripe along an edge. Start is
+    green and Stop is red (a workspace colour replaces the green, as on Android).
+  - **Settings** is a hub of setting cards (icon, title, a line that says what is set now, a
+    chevron). A card opens its own page: Notion, Workspaces, Notion entry actions, Appearance,
+    Sync. A page has a back arrow and the path "Settings › Page"; Back and Escape lead from a page
+    to the hub and from the hub to the timer. Under the heading "Windows" the cards "Keep window on
+    top" and "Start with Windows" carry their switch on the hub itself.
+  - **Switch or check box.** A setting that takes effect at once is a switch with "On" or "Off"
+    written beside it. A check box is only for a form that is saved with Save (the workspace
+    form).
+  - **Messages.** A warning, an error or a notice inside a screen is a message bar: an icon, a
+    short sentence and, where there is something to do, one button (Retry, Open settings).
+  - **Set-up screens** ("Connect to Notion", "Add a workspace"): an icon in a 56px tinted circle,
+    one title, one sentence and one button.
+  - **Text** is never smaller than 12px. Corners: 4px on controls, 6px on cards, 8px on dialogs.
+    Every control has a visible focus ring and icon-only buttons have a name for screen readers.

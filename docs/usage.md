@@ -47,7 +47,7 @@ To share more (or fewer) pages later: **Settings** › **Choose pages**. **Sign 
 
 A *workspace* is one Time Entries database plus how you use it. Add several to track in several databases (e.g. work and a side project).
 
-1. **Settings** › **Workspaces** › **+ Add workspace**.
+1. **Settings** › **Workspaces** › **Add workspace**.
 2. Fill in:
 
 | Field | Value |
@@ -130,15 +130,17 @@ Settings sync copies these between your devices, through Time Tracker's sign-in 
 
 It does **not** copy your Notion sign-in or device-only options (**Keep window on top**, **Start with Windows**, Android dynamic colour).
 
-Sync is on by default: sign in with the same Notion account in the same workspace on each device, and the settings follow. A new device with no workspaces takes them from the server. To stop it on one device: **Settings** › **Sync** › untick **Sync settings between my devices**. **Delete synced settings** removes the copy on the server and turns sync off on that device.
+Sync is on by default: sign in with the same Notion account in the same workspace on each device, and the settings follow. A new device with no workspaces takes them from the server. To stop it on one device: **Settings** › **Sync** › switch off **Sync settings between my devices**. **Delete synced settings** removes the copy on the server and turns sync off on that device.
 
 Changes reach other devices within about a minute. If the same settings changed on two devices, the most recent save wins as a whole.
 
 ## 6. Other settings
 
+On Windows, Settings opens as a list of cards: **Notion**, **Workspaces**, **Notion entry actions**, **Appearance** and **Sync** each open their own page, and each card shows what is set now. The arrow at the top (or Esc) goes back: from a page to the list, from the list to the timer. **Keep window on top** and **Start with Windows** have their switch on the list itself. A switch works at once; only the workspace form has a **Save** button.
+
 | Setting | Platform | Effect |
 |---|---|---|
-| Theme | both | Auto, light or dark |
+| Theme | both | System, light or dark |
 | Dynamic colour | Android 12+ | Material You colours from the wallpaper |
 | Language | both | English, Dutch, French, German, Spanish, Italian, or system |
 | Date / time format | both | `DD/MM/YYYY`, `MM/DD/YYYY`, `YYYY-MM-DD`; 24h or 12h |

@@ -9,25 +9,29 @@ import ExtraFieldInput from '../components/ExtraFieldInput.jsx';
 import SearchableSelect from '../components/SearchableSelect.jsx';
 import { DESCRIPTION_AUTOSAVE_DELAY_MS, shouldAutoSaveDescription } from '../lib/descriptionAutoSave.js';
 import { setupStep } from '../lib/setupStep.js';
+import FieldRow from '../components/FieldRow.jsx';
+import MessageBar from '../components/MessageBar.jsx';
+import { button, buttonDanger, buttonPrimary, buttonSubtle, buttonSubtleDanger, dialog, dialogBackdrop, field, fieldError, iconButton, iconButtonSmall } from '../components/ui.js';
 import {
   ArrowClockwise20Regular,
   Add20Regular,
   Settings20Regular,
-  Play20Regular,
   Edit20Regular,
   ArrowUp20Regular,
   ArrowDown20Regular,
   Delete20Regular,
   Stop20Regular,
   Open20Regular,
-  Info20Regular,
-  ChevronDown20Regular,
   Dismiss16Regular,
+  Play20Regular,
   Play20Filled,
   Stop20Filled,
-  Add20Regular as AddPreset20Regular,
   Key20Regular,
-  Briefcase20Regular
+  Briefcase20Regular,
+  ChevronDown16Regular,
+  TextDescription20Regular,
+  Clock20Regular,
+  FlagCheckered20Regular,
 } from '@fluentui/react-icons';
 
 /** Combines the date of `base` with an "HH:MM" string from a time input. */
@@ -113,34 +117,22 @@ export default function Timer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timerRunning]);
 
+  // The bar under every state of the timer: Refresh at the start, the other actions at the end.
   const settingsButton = (
-    <div className="flex justify-end gap-2 px-4 pt-3 pb-3 border-t border-stroke">
-      <button
-        onClick={refreshAll}
-        title={t('btnRefreshAll')}
-        aria-label={t('btnRefreshAll')}
-        className="text-fg3 hover:text-fg1 hover:bg-subtle-hover rounded-md p-1 transition-colors flex items-center justify-center"
-      >
-        <ArrowClockwise20Regular className={`w-5 h-5 ${runningTimersLoading || recentEntriesLoading ? 'animate-spin' : ''}`} />
+    <div className="h-12 shrink-0 flex items-center justify-between px-3 border-t border-stroke">
+      <button onClick={refreshAll} title={t('btnRefreshAll')} aria-label={t('btnRefreshAll')} className={iconButton}>
+        <ArrowClockwise20Regular aria-hidden="true" className={`w-5 h-5 ${runningTimersLoading || recentEntriesLoading ? 'animate-spin' : ''}`} />
       </button>
-      {timer.running && (
-        <button
-          onClick={onPlusButtonClicked}
-          title={t('titleStartNewTimer')}
-          aria-label={t('titleStartNewTimer')}
-          className="text-fg3 hover:text-fg1 hover:bg-subtle-hover rounded-md p-1 transition-colors flex items-center justify-center"
-        >
-          <Add20Regular className="w-5 h-5" />
+      <div className="flex items-center gap-1">
+        {timer.running && (
+          <button onClick={onPlusButtonClicked} title={t('titleStartNewTimer')} aria-label={t('titleStartNewTimer')} className={iconButton}>
+            <Add20Regular aria-hidden="true" className="w-5 h-5" />
+          </button>
+        )}
+        <button onClick={() => setView('settings')} title={t('titleSettings')} aria-label={t('titleSettings')} className={iconButton}>
+          <Settings20Regular aria-hidden="true" className="w-5 h-5" />
         </button>
-      )}
-      <button
-        onClick={() => setView('settings')}
-        title={t('titleSettings')}
-        aria-label={t('titleSettings')}
-        className="text-fg3 hover:text-fg1 hover:bg-subtle-hover rounded-md p-1 transition-colors flex items-center justify-center"
-      >
-        <Settings20Regular className="w-5 h-5" />
-      </button>
+      </div>
     </div>
   );
 
@@ -174,7 +166,7 @@ export default function Timer() {
     content = <div className="h-full" />;
   } else if (step) {
     // Until the API key and a workspace are set, the timer can't do anything: the whole
-    // view says what to set up instead (Material 3 empty and setup states).
+    // view says what to set up instead.
     content = (
       <div className="flex flex-col h-full">
         <SetupNeeded step={step} onOpenSettings={() => setView('settings')} />
@@ -191,27 +183,22 @@ export default function Timer() {
 
     content = (
       <div className="flex flex-col h-full">
-        <div className="flex-1 flex flex-col px-5 pt-5 pb-4 gap-4 overflow-y-auto">
-          <PresetChips
-            workspaces={workspaces}
-            signedIn={signedIn}
-            onApplyPreset={applyPreset}
-            onManageClick={() => setShowManagePresetsModal(true)}
-            onNewClick={() => setPresetDraft(newPresetDraft())}
-            className="mb-2"
-          />
-
-          <WorkspaceTitle
-            workspaces={workspaces}
-            selectedId={selectedWorkspaceId}
-            onSelect={(v) => selectWorkspace(v || null)}
-          />
-
-          <TimerHeroCard elapsedText={formatElapsed(0)} running={false}>
+        <div className="flex-1 flex flex-col px-3 pt-3 pb-3 gap-2 overflow-y-auto">
+          <TimerHeroCard
+            elapsedText={formatElapsed(0)}
+            running={false}
+            workspace={
+              <WorkspaceField
+                workspaces={workspaces}
+                selectedId={selectedWorkspaceId}
+                onSelect={(v) => selectWorkspace(v || null)}
+              />
+            }
+          >
             <button
               onClick={() => startTimer(pickedStart ? timeOnDate(new Date(), pickedStart) : undefined)}
               disabled={!canStart || isStarting}
-              className={`w-full h-10 rounded-md font-semibold text-base transition-colors flex items-center justify-center ${
+              className={`${actionButton} ${
                 selectedWorkspace?.color
                   ? 'text-white hover:brightness-95 active:brightness-90 disabled:bg-control-disabled disabled:text-fg-disabled'
                   : 'bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white disabled:bg-control-disabled disabled:text-fg-disabled'
@@ -223,10 +210,10 @@ export default function Timer() {
               }
             >
               {isStarting ? (
-                <span className="animate-spin inline-block w-5 h-5 border-2 border-current border-t-transparent rounded-full" />
+                <span className="animate-spin inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full" />
               ) : (
                 <>
-                  <Play20Filled className="w-5 h-5 mr-2" />
+                  <Play20Filled aria-hidden="true" className="w-4 h-4" />
                   {t('btnStart')}
                 </>
               )}
@@ -234,33 +221,11 @@ export default function Timer() {
           </TimerHeroCard>
 
           <TimerDetailsCard>
-            <div>
-              <label htmlFor="idle-description" className={`block text-xs mb-1 ${descriptionMissing ? 'text-danger' : 'text-fg2'}`}>
-                {t('labelDescription')}
-                {descriptionRequired && ' *'}
-              </label>
-              <input
-                id="idle-description"
-                type="text"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder={t('placeholderDescription')}
-                className={`w-full bg-control border rounded-md px-3 py-2 text-sm placeholder-fg3 ${
-                  descriptionMissing ? 'border-danger' : 'border-stroke'
-                }`}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="idle-start" className="block text-xs text-fg2 mb-1">{t('labelStartTime')}</label>
-              <TimeInput id="idle-start" value={pickedStart} onChange={setPickedStart} emptyLabel={t('timeNow')} />
-            </div>
-
             {selectedWorkspaceId && extrasLoading && (
-              <div className="text-xs text-fg3">{t('placeholderLoading')}</div>
+              <div className="text-xs text-fg2">{t('placeholderLoading')}</div>
             )}
             {selectedWorkspaceId && !extrasLoading && extrasMissing > 0 && (
-              <div className="text-xs text-danger">{t('errorExtrasMissing')}</div>
+              <MessageBar intent="warning">{t('errorExtrasMissing')}</MessageBar>
             )}
             {selectedWorkspaceId &&
               extraFieldDefs.map((def) => (
@@ -272,7 +237,27 @@ export default function Timer() {
                   onChange={(value) => setExtraValue(def.name, value)}
                 />
               ))}
+
+            <DescriptionField
+              id="idle-description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              required={descriptionRequired}
+              missing={descriptionMissing}
+            />
+
+            <FieldRow icon={Clock20Regular} label={t('labelStartTime')}>
+              <TimeInput id="idle-start" value={pickedStart} onChange={setPickedStart} emptyLabel={t('timeNow')} label={t('labelStartTime')} />
+            </FieldRow>
           </TimerDetailsCard>
+
+          <PresetChips
+            workspaces={workspaces}
+            signedIn={signedIn}
+            onApplyPreset={applyPreset}
+            onManageClick={() => setShowManagePresetsModal(true)}
+            onNewClick={() => setPresetDraft(newPresetDraft())}
+          />
 
           <OtherRunningTimers
             timers={runningTimers}
@@ -312,9 +297,9 @@ export default function Timer() {
       {content}
 
       {showAlreadyRunningWarning && (
-        <div className="fixed inset-0 bg-smoke flex items-center justify-center z-50 p-4">
-          <div className="bg-dialog border border-surface-stroke rounded-lg shadow-dialog p-4 w-full flex flex-col gap-3">
-            <h2 className="text-sm font-semibold text-fg1">{t('warnAlreadyRunningTitle')}</h2>
+        <div className={`${dialogBackdrop} z-50`} role="dialog" aria-modal="true" aria-labelledby="already-running-title">
+          <div className={`${dialog} flex flex-col gap-3`}>
+            <h2 id="already-running-title" className="text-sm font-semibold text-fg1">{t('warnAlreadyRunningTitle')}</h2>
             <p className="text-xs text-fg2">{t('warnAlreadyRunningBody')}</p>
             {timer.running && (
               <p className="text-xs text-fg2">
@@ -323,18 +308,10 @@ export default function Timer() {
               </p>
             )}
             <div className="flex flex-col gap-2 mt-1">
-              <button
-                type="button"
-                onClick={onConfirmAlreadyRunning}
-                className="w-full py-2 rounded-md bg-accent hover:bg-accent-hover active:bg-accent-pressed text-on-accent text-sm font-semibold"
-              >
+              <button type="button" onClick={onConfirmAlreadyRunning} className={`${buttonPrimary} w-full`}>
                 {t('btnStopAndStartNew')}
               </button>
-              <button
-                type="button"
-                onClick={onCancelAlreadyRunning}
-                className="w-full py-2 rounded-md bg-control hover:bg-control-hover active:bg-control-pressed border border-stroke text-sm text-fg2"
-              >
+              <button type="button" onClick={onCancelAlreadyRunning} className={`${button} w-full`}>
                 {t('btnCancel')}
               </button>
             </div>
@@ -343,52 +320,49 @@ export default function Timer() {
       )}
 
       {showManagePresetsModal && (
-        <div className="fixed inset-0 bg-smoke flex items-center justify-center z-50 p-4">
-          <div className="bg-dialog border border-surface-stroke rounded-lg shadow-dialog p-4 w-full flex flex-col gap-3 max-h-[90vh]">
-            <h2 className="text-sm font-semibold">{t('presetsManageTitle')}</h2>
-            
-            <div className="bg-layer border border-stroke rounded-lg p-3 flex gap-2.5 items-start text-xs text-fg1">
-              <Info20Regular className="w-4 h-4 text-fg2 mt-0.5" />
-              <p>{t('tooltipPresetsShortcuts')}</p>
-            </div>
+        <div className={`${dialogBackdrop} z-50`} role="dialog" aria-modal="true" aria-labelledby="manage-presets-title">
+          <div className={`${dialog} flex flex-col gap-3 max-h-[90vh]`}>
+            <h2 id="manage-presets-title" className="text-base leading-[22px] font-semibold">{t('presetsManageTitle')}</h2>
 
-            <div className="flex-1 overflow-y-auto pr-1 flex flex-col gap-2">
+            <MessageBar intent="info">{t('tooltipPresetsShortcuts')}</MessageBar>
+
+            <div className="flex-1 overflow-y-auto pr-1 flex flex-col gap-1">
               {(() => {
                 const allPresets = workspaces.flatMap((ws) =>
                   (ws.presets || []).map((p, index, arr) => ({ ws, p, index, arr }))
                 );
                 if (allPresets.length === 0) {
-                  return <div className="text-xs text-fg3 py-4 text-center">{t('presetsNoneConfigured')}</div>;
+                  return <div className="text-xs text-fg2 py-4 text-center">{t('presetsNoneConfigured')}</div>;
                 }
                 return allPresets.map(({ ws, p, index, arr }) => (
-                  <div key={p.id} className="flex items-center justify-between bg-control border border-stroke rounded px-2.5 py-1.5 text-xs">
+                  <div key={p.id} className="flex items-center justify-between bg-control border border-stroke rounded-card pl-3 pr-1 py-1.5">
                     <div className="flex flex-col min-w-0 flex-1 pr-2">
-                      <span className="font-semibold text-fg1 truncate">{p.name}</span>
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        {ws.color?.trim() && (
-                          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: getWorkspaceAccentColor(ws.color.trim(), isDarkTheme) }} />
-                        )}
-                        <span className="text-[10px] text-fg2 truncate">{ws.name}</span>
+                      <span className="text-sm text-fg1 truncate">{p.name}</span>
+                      <div className="flex items-center gap-1.5">
+                        <WorkspaceDot color={ws.color} isDarkTheme={isDarkTheme} />
+                        <span className="text-xs text-fg2 truncate">{ws.name}</span>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center">
                       <button
                         type="button"
                         onClick={() => movePresetUp(ws.id, p.id)}
                         disabled={index === 0}
                         title={t('titleMoveUp')}
-                        className="p-1 hover:bg-subtle-hover rounded disabled:opacity-30 disabled:hover:bg-transparent flex items-center justify-center text-fg2 hover:text-fg1"
+                        aria-label={`${t('titleMoveUp')}: ${p.name}`}
+                        className={iconButtonSmall}
                       >
-                        <ArrowUp20Regular className="w-4 h-4" />
+                        <ArrowUp20Regular aria-hidden="true" className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
                         onClick={() => movePresetDown(ws.id, p.id)}
                         disabled={index === arr.length - 1}
                         title={t('titleMoveDown')}
-                        className="p-1 hover:bg-subtle-hover rounded disabled:opacity-30 disabled:hover:bg-transparent flex items-center justify-center text-fg2 hover:text-fg1"
+                        aria-label={`${t('titleMoveDown')}: ${p.name}`}
+                        className={iconButtonSmall}
                       >
-                        <ArrowDown20Regular className="w-4 h-4" />
+                        <ArrowDown20Regular aria-hidden="true" className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
@@ -400,10 +374,10 @@ export default function Timer() {
                           extraValues: { ...(p.extraValues || {}) },
                         })}
                         title={t('presetEdit')}
-                        aria-label={t('presetEdit')}
-                        className="p-1 hover:bg-subtle-hover rounded flex items-center justify-center text-fg2 hover:text-fg1"
+                        aria-label={`${t('presetEdit')}: ${p.name}`}
+                        className={iconButtonSmall}
                       >
-                        <Edit20Regular className="w-4 h-4" />
+                        <Edit20Regular aria-hidden="true" className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
@@ -415,17 +389,13 @@ export default function Timer() {
               type="button"
               onClick={() => setPresetDraft(newPresetDraft())}
               disabled={workspaces.length === 0}
-              className="self-start flex items-center gap-1.5 px-2 py-1.5 rounded-md text-sm text-fg1 hover:bg-subtle-hover active:bg-control-pressed transition-colors disabled:opacity-40 disabled:pointer-events-none"
+              className={`${buttonSubtle} self-start`}
             >
-              <AddPreset20Regular className="w-4 h-4" />
+              <Add20Regular aria-hidden="true" className="w-4 h-4" />
               {t('presetNew')}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowManagePresetsModal(false)}
-              className="w-full py-2 rounded-md bg-control hover:bg-control-hover active:bg-control-pressed border border-stroke text-sm mt-1"
-            >
+            <button type="button" onClick={() => setShowManagePresetsModal(false)} className={`${button} w-full`}>
               {t('titleDismiss')}
             </button>
           </div>
@@ -645,38 +615,31 @@ function RunningView({
     if (e.key === 'Enter') e.currentTarget.blur();
   };
 
-  const timeInputClass =
-    'w-full bg-control border border-stroke rounded-md px-3 py-2 text-sm tabular-nums';
+  const timeInputClass = `${field} w-[124px] shrink-0 tabular-nums`;
 
   return (
     <div
       className="flex flex-col h-full"
       style={accentColor ? { backgroundColor: accentColor + '33' } : undefined}
     >
-      <div className="flex-1 flex flex-col px-5 pt-5 pb-4 gap-4 overflow-y-auto">
-        <PresetChips
-          workspaces={workspaces}
-          signedIn={signedIn}
-          onApplyPreset={onApplyPreset}
-          onManageClick={onManagePresetsClick}
-          onNewClick={onNewPresetClick}
-          className="mb-2"
-        />
-
-        {/* A running timer's workspace can't change, so here it is a plain title. */}
-        <WorkspaceTitle workspaces={workspaces} selectedId={selectedWorkspaceId} fallbackName={workspaceName} />
-
-        <TimerHeroCard elapsedText={formatElapsed(timer.elapsedSeconds)} running tint={accentColor}>
+      <div className="flex-1 flex flex-col px-3 pt-3 pb-3 gap-2 overflow-y-auto">
+        {/* A running timer's workspace can't change, so here it is plain text. */}
+        <TimerHeroCard
+          elapsedText={formatElapsed(timer.elapsedSeconds)}
+          running
+          tint={accentColor}
+          workspace={<WorkspaceField workspaces={workspaces} selectedId={selectedWorkspaceId} fallbackName={workspaceName} />}
+        >
           <button
             onClick={() => handleStop()}
             disabled={isStopping || flushingStop}
-            className="w-full h-10 rounded-md bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-semibold text-base transition-colors flex items-center justify-center disabled:opacity-50"
+            className={`${actionButton} bg-red-600 hover:bg-red-700 active:bg-red-800 text-white disabled:opacity-50`}
           >
             {isStopping || flushingStop ? (
-              <span className="animate-spin inline-block w-5 h-5 border-2 border-current border-t-transparent rounded-full" />
+              <span className="animate-spin inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full" />
             ) : (
               <>
-                <Stop20Filled className="w-5 h-5 mr-2" />
+                <Stop20Filled aria-hidden="true" className="w-4 h-4" />
                 {t('btnStop')}
               </>
             )}
@@ -684,63 +647,6 @@ function RunningView({
         </TimerHeroCard>
 
         <TimerDetailsCard>
-          <div>
-            <label htmlFor="running-description" className={`block text-xs mb-1 ${descriptionMissing ? 'text-danger' : 'text-fg2'}`}>
-              {t('labelDescription')}
-              {activeWorkspace?.descriptionRequired && ' *'}
-            </label>
-            <input
-              id="running-description"
-              type="text"
-              value={localDesc}
-              onChange={(e) => {
-                setLocalDesc(e.target.value);
-                scheduleDescriptionSave(e.target.value);
-              }}
-              onBlur={() => {
-                cancelPendingDescription();
-                // Leaving the field saves right away, an emptied description too.
-                if (localDesc.trim() === useStore.getState().description.trim()) return;
-                saveDescription(localDesc);
-              }}
-              onKeyDown={blurOnEnter}
-              placeholder={t('placeholderDescription')}
-              className={`w-full bg-control border rounded-md px-3 py-2 text-sm placeholder-fg3 ${
-                descriptionMissing ? 'border-danger' : 'border-stroke'
-              }`}
-            />
-          </div>
-
-          <div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="running-start" className="block text-xs text-fg2 mb-1">{t('labelStartTime')}</label>
-                <input
-                  id="running-start"
-                  type="time"
-                  value={startInput}
-                  onChange={(e) => setStartInput(e.target.value)}
-                  onBlur={commitStart}
-                  onKeyDown={blurOnEnter}
-                  className={timeInputClass}
-                />
-              </div>
-              <div>
-                <label htmlFor="running-end" className="block text-xs text-fg2 mb-1">{t('labelEndTime')}</label>
-                <input
-                  id="running-end"
-                  type="time"
-                  value={endInput}
-                  onChange={(e) => setEndInput(e.target.value)}
-                  onBlur={commitEnd}
-                  onKeyDown={blurOnEnter}
-                  className={timeInputClass}
-                />
-              </div>
-            </div>
-            <p className="mt-1 text-xs text-fg3">{t('hintManualEnd')}</p>
-          </div>
-
           {extraFieldDefs.map((def) => (
             <ExtraFieldInput
               key={def.name}
@@ -754,7 +660,62 @@ function RunningView({
               }}
             />
           ))}
+
+          <DescriptionField
+            id="running-description"
+            value={localDesc}
+            onChange={(e) => {
+              setLocalDesc(e.target.value);
+              scheduleDescriptionSave(e.target.value);
+            }}
+            onBlur={() => {
+              cancelPendingDescription();
+              // Leaving the field saves right away, an emptied description too.
+              if (localDesc.trim() === useStore.getState().description.trim()) return;
+              saveDescription(localDesc);
+            }}
+            onKeyDown={blurOnEnter}
+            required={!!activeWorkspace?.descriptionRequired}
+            missing={descriptionMissing}
+          />
+
+          <FieldRow icon={Clock20Regular} label={t('labelStartTime')}>
+            <input
+              id="running-start"
+              type="time"
+              aria-label={t('labelStartTime')}
+              value={startInput}
+              onChange={(e) => setStartInput(e.target.value)}
+              onBlur={commitStart}
+              onKeyDown={blurOnEnter}
+              className={timeInputClass}
+            />
+          </FieldRow>
+          <FieldRow icon={FlagCheckered20Regular} label={t('labelEndTime')}>
+            <div className="flex items-center gap-2">
+              <input
+                id="running-end"
+                type="time"
+                aria-label={t('labelEndTime')}
+                aria-describedby="running-end-hint"
+                value={endInput}
+                onChange={(e) => setEndInput(e.target.value)}
+                onBlur={commitEnd}
+                onKeyDown={blurOnEnter}
+                className={timeInputClass}
+              />
+              <p id="running-end-hint" className="flex-1 min-w-0 text-xs leading-4 text-fg2">{t('hintManualEnd')}</p>
+            </div>
+          </FieldRow>
         </TimerDetailsCard>
+
+        <PresetChips
+          workspaces={workspaces}
+          signedIn={signedIn}
+          onApplyPreset={onApplyPreset}
+          onManageClick={onManagePresetsClick}
+          onNewClick={onNewPresetClick}
+        />
 
         <OtherRunningTimers
           timers={runningTimers}
@@ -783,9 +744,9 @@ function RunningView({
         />
       )}
       {showTimeErrorModal && (
-        <div className="fixed inset-0 bg-smoke flex items-center justify-center z-50 p-4">
-          <div className="bg-dialog border border-surface-stroke rounded-lg shadow-dialog p-4 w-full max-w-xs flex flex-col gap-3">
-            <h2 className="text-sm font-semibold text-fg1">{t('dialogTimeErrorTitle')}</h2>
+        <div className={`${dialogBackdrop} z-50`} role="dialog" aria-modal="true" aria-labelledby="time-error-title">
+          <div className={`${dialog} max-w-xs flex flex-col gap-3`}>
+            <h2 id="time-error-title" className="text-sm font-semibold text-fg1">{t('dialogTimeErrorTitle')}</h2>
             <p className="text-xs text-fg2">{t('dialogTimeErrorBody')}</p>
             <div className="flex gap-2 mt-1">
               <button
@@ -797,7 +758,7 @@ function RunningView({
                   setEndInput('');
                   setPendingEndTime(null);
                 }}
-                className="flex-1 py-2 rounded-md bg-accent hover:bg-accent-hover active:bg-accent-pressed text-on-accent text-xs font-semibold"
+                className={`${buttonPrimary} flex-1`}
               >
                 {t('btnNextDay')}
               </button>
@@ -808,7 +769,7 @@ function RunningView({
                   setEndInput('');
                   setPendingEndTime(null);
                 }}
-                className="flex-1 py-2 rounded-md bg-control hover:bg-control-hover active:bg-control-pressed border border-stroke text-xs font-semibold text-fg1"
+                className={`${button} flex-1`}
               >
                 {t('btnEdit')}
               </button>
@@ -820,88 +781,115 @@ function RunningView({
   );
 }
 
-/**
- * The workspace as the screen's title, in Fluent's Subtitle style with its colour dot. With
- * `onSelect` (idle) it is a subtle drop-down button opening the workspace list, each with its
- * dot; while a timer runs it is plain text, since a running timer's workspace can't change.
- */
-function WorkspaceTitle({ workspaces, selectedId, onSelect, fallbackName }) {
-  const isDarkTheme = useIsDarkTheme();
-  const dotFor = (ws) => {
-    const hex = ws?.color?.trim();
-    return hex ? getWorkspaceAccentColor(hex, isDarkTheme) : null;
-  };
-  const anyColour = workspaces.some((w) => dotFor(w));
-  const selected = workspaces.find((w) => w.id === selectedId);
-  const dot = (color) => (
-    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color || 'transparent' }} />
+// Start and Stop: the one coloured button of the timer card.
+const actionButton = 'grow h-9 min-w-[96px] px-5 rounded-md text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors';
+
+/** A workspace's 8px colour dot; a neutral one without a colour, so rows stay aligned. */
+function WorkspaceDot({ color, isDarkTheme }) {
+  const hex = color?.trim();
+  return (
+    <span
+      aria-hidden="true"
+      className={`w-2 h-2 rounded-full shrink-0 ${hex ? '' : 'bg-stroke-strong'}`}
+      style={hex ? { backgroundColor: getWorkspaceAccentColor(hex, isDarkTheme) } : undefined}
+    />
   );
-  const title = (ws) => (
-    <span className={`min-w-0 truncate text-xl leading-7 font-semibold ${ws ? 'text-fg1' : 'text-fg3'}`}>
-      {ws?.name || fallbackName || t('placeholderSelectWorkspace')}
+}
+
+/**
+ * The workspace, as the first field of the timer card: a briefcase icon and, with `onSelect`
+ * (idle), a drop-down list of the workspaces, each with its colour dot. While a timer runs it
+ * is plain text, since a running timer's workspace can't change.
+ */
+function WorkspaceField({ workspaces, selectedId, onSelect, fallbackName }) {
+  const isDarkTheme = useIsDarkTheme();
+  const selected = workspaces.find((w) => w.id === selectedId);
+  const value = (ws) => (
+    <span className="flex-1 min-w-0 flex items-center gap-2">
+      <WorkspaceDot color={ws?.color} isDarkTheme={isDarkTheme} />
+      <span className={`min-w-0 truncate ${ws || fallbackName ? 'text-fg1' : 'text-fg3'}`}>
+        {ws?.name || fallbackName || t('placeholderSelectWorkspace')}
+      </span>
     </span>
   );
 
-  if (!onSelect) {
-    return (
-      <div className="w-full flex justify-center items-center gap-2 px-2 py-1">
-        {dotFor(selected) && dot(dotFor(selected))}
-        {title(selected)}
-      </div>
-    );
-  }
   return (
-    <div className="w-full flex justify-center">
-      <SearchableSelect
-        value={selectedId || ''}
-        onChange={onSelect}
-        options={workspaces.map((w) => ({ value: w.id, label: w.name }))}
-        allowClear={false}
-        disabled={workspaces.length === 0}
-        className="max-w-full min-w-0"
-        panelMinWidth={240}
-        buttonClass="max-w-full flex items-center gap-2 px-2 py-1 rounded-md hover:bg-subtle-hover active:bg-control-pressed transition-colors disabled:opacity-50"
-        renderValue={() => (
-          <>
-            {dotFor(selected) && dot(dotFor(selected))}
-            {title(selected)}
-            <ChevronDown20Regular className="w-4 h-4 shrink-0 text-fg2" />
-          </>
-        )}
-        renderPrefix={anyColour ? (o) => dot(dotFor(workspaces.find((w) => w.id === o.value))) : undefined}
-      />
-    </div>
+    <FieldRow icon={Briefcase20Regular} label={t('labelWorkspace')}>
+      {onSelect ? (
+        <SearchableSelect
+          value={selectedId || ''}
+          onChange={onSelect}
+          options={workspaces.map((w) => ({ value: w.id, label: w.name }))}
+          allowClear={false}
+          disabled={workspaces.length === 0}
+          ariaLabel={t('labelWorkspace')}
+          className="w-full"
+          renderValue={() => (
+            <>
+              {value(selected)}
+              <ChevronDown16Regular aria-hidden="true" className="w-4 h-4 shrink-0 text-fg2" />
+            </>
+          )}
+          renderPrefix={(o) => <WorkspaceDot color={workspaces.find((w) => w.id === o.value)?.color} isDarkTheme={isDarkTheme} />}
+        />
+      ) : (
+        <div className="h-8 flex items-center text-sm font-semibold">{value(selected)}</div>
+      )}
+    </FieldRow>
   );
 }
 
 /**
- * The timer itself: the elapsed time large (Fluent Title Large) on a card, with Start or Stop
- * as the card's own action. Idle it shows 00:00:00 in a quiet colour; running, the card takes a
- * tint of the workspace colour.
+ * The timer itself, on a card: the workspace on top, then the elapsed time large (Fluent
+ * Title Large) with Start or Stop beside it as the card's own action. Idle the time is in a
+ * quiet colour; running, the card takes a tint of the workspace colour. In a language where
+ * the button doesn't fit beside the time, it moves to its own line and fills it.
  */
-function TimerHeroCard({ elapsedText, running, tint, children }) {
+function TimerHeroCard({ elapsedText, running, tint, workspace, children }) {
   return (
     <div
-      className="w-full rounded-lg border border-stroke bg-layer px-4 pt-5 pb-4 flex flex-col items-center gap-4"
+      className="w-full shrink-0 rounded-lg border border-stroke bg-layer p-3 flex flex-col gap-2.5"
       style={tint ? { backgroundColor: tint + '26' } : undefined}
     >
-      <div
-        className={`text-[40px] leading-[52px] font-semibold tabular-nums ${running ? 'text-fg1' : 'text-fg3'}`}
-        style={{ fontFamily: "'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif" }}
-      >
-        {elapsedText}
+      {workspace}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div
+          role="timer"
+          className={`grow-[999] text-[40px] leading-[48px] font-semibold tabular-nums tracking-[-0.5px] ${running ? 'text-fg1' : 'text-fg2'}`}
+          style={{ fontFamily: "'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif" }}
+        >
+          {elapsedText}
+        </div>
+        {children}
       </div>
-      {children}
     </div>
   );
 }
 
-/** Every field of the timer in one card, set apart from the timer above and the lists below. */
+/** Every other field of the timer in one card, set apart from the timer above and the lists below. */
 function TimerDetailsCard({ children }) {
   return (
-    <section className="w-full rounded-lg border border-stroke bg-layer p-3 flex flex-col gap-3">
+    <section className="w-full shrink-0 rounded-lg border border-stroke bg-layer p-3 flex flex-col gap-2">
       {children}
     </section>
+  );
+}
+
+/** The description: an icon instead of a label; a required one says so in its placeholder. */
+function DescriptionField({ required, missing, ...input }) {
+  const label = required ? `${t('labelDescription')} *` : t('labelDescription');
+  return (
+    <FieldRow icon={TextDescription20Regular} label={label} error={missing}>
+      <input
+        type="text"
+        aria-label={t('labelDescription')}
+        aria-required={required || undefined}
+        aria-invalid={missing || undefined}
+        placeholder={required ? label : t('placeholderDescription')}
+        className={`${missing ? fieldError : field} w-full`}
+        {...input}
+      />
+    </FieldRow>
   );
 }
 
@@ -909,20 +897,21 @@ function TimerDetailsCard({ children }) {
  * A time ("HH:MM") that may be left empty. Empty, it reads `emptyLabel` ("Now") until it gets
  * focus, since a native time input can only show "--:--"; set, a button clears it again.
  */
-function TimeInput({ id, value, onChange, emptyLabel }) {
+function TimeInput({ id, value, onChange, emptyLabel, label }) {
   const [focused, setFocused] = useState(false);
   return (
-    <div className="relative">
+    <div className="relative w-[148px]">
       <input
         id={id}
         type={focused || value ? 'time' : 'text'}
         value={value}
+        aria-label={label}
         placeholder={emptyLabel}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-        className="w-full bg-control border border-stroke rounded-md pl-3 pr-9 py-2 text-sm tabular-nums placeholder-fg3"
+        className={`${field} w-full pr-8 tabular-nums`}
       />
       {value && (
         <button
@@ -930,9 +919,9 @@ function TimeInput({ id, value, onChange, emptyLabel }) {
           onClick={() => onChange('')}
           title={t('btnClear')}
           aria-label={t('btnClear')}
-          className="absolute right-1 top-1/2 -translate-y-1/2 p-1.5 rounded text-fg2 hover:text-fg1 hover:bg-subtle-hover flex items-center justify-center"
+          className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 rounded text-fg2 hover:text-fg1 hover:bg-subtle-hover flex items-center justify-center"
         >
-          <Dismiss16Regular className="w-4 h-4" />
+          <Dismiss16Regular aria-hidden="true" className="w-4 h-4" />
         </button>
       )}
     </div>
@@ -977,16 +966,10 @@ function PresetEditorDialog({ draft, workspaces, onCancel, onSave, onDelete }) {
     return () => { cancelled = true; };
   }, [workspaceId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const dotFor = (ws) => {
-    const hex = ws?.color?.trim();
-    return hex ? getWorkspaceAccentColor(hex, isDarkTheme) : null;
-  };
-  const anyColour = workspaces.some((w) => dotFor(w));
-
   return (
-    <div className="fixed inset-0 bg-smoke flex items-center justify-center z-50 p-4">
-      <div className="bg-dialog border border-surface-stroke rounded-lg shadow-dialog p-4 w-full flex flex-col gap-3 max-h-[90vh]">
-        <h2 className="text-sm font-semibold">{t(draft.presetId ? 'presetEdit' : 'presetNew')}</h2>
+    <div className={`${dialogBackdrop} z-50`} role="dialog" aria-modal="true" aria-labelledby="preset-editor-title">
+      <div className={`${dialog} flex flex-col gap-3 max-h-[90vh]`}>
+        <h2 id="preset-editor-title" className="text-base leading-[22px] font-semibold">{t(draft.presetId ? 'presetEdit' : 'presetNew')}</h2>
         <div className="flex-1 overflow-y-auto pr-1 flex flex-col gap-3 min-h-0">
           {/* The name stands on its own: it is the preset (what its chip shows) and always
               needed, so it carries no "required" mark. */}
@@ -999,20 +982,17 @@ function PresetEditorDialog({ draft, workspaces, onCancel, onSave, onDelete }) {
               onChange={(e) => setName(e.target.value)}
               placeholder={t('presetNamePlaceholder')}
               autoFocus
-              className="w-full bg-control border border-stroke rounded-md px-3 py-2 text-sm placeholder-fg3"
+              className={`${field} w-full`}
             />
           </div>
 
           {/* What the preset fills in when it starts a timer, in a card like the timer's own
-              details: the workspace, the description and the extra fields. */}
-          <section className="rounded-lg border border-stroke bg-layer p-3 flex flex-col gap-3">
-            <div>
-              <label className="block text-xs text-fg2 mb-1">{t('labelWorkspace')}</label>
+              details: the workspace, the extra fields and the description. */}
+          <section className="rounded-lg border border-stroke bg-layer p-3 flex flex-col gap-2">
+            <FieldRow icon={Briefcase20Regular} label={t('labelWorkspace')}>
               {draft.presetId ? (
-                <div className="flex items-center gap-2 text-sm text-fg1 py-1">
-                  {dotFor(workspace) && (
-                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dotFor(workspace) }} />
-                  )}
+                <div className="h-8 flex items-center gap-2 text-sm text-fg1">
+                  <WorkspaceDot color={workspace?.color} isDarkTheme={isDarkTheme} />
                   <span className="truncate">{workspace?.name}</span>
                 </div>
               ) : (
@@ -1021,29 +1001,14 @@ function PresetEditorDialog({ draft, workspaces, onCancel, onSave, onDelete }) {
                   onChange={(v) => { if (v) { setWorkspaceId(v); setValues({}); } }}
                   options={workspaces.map((w) => ({ value: w.id, label: w.name }))}
                   allowClear={false}
+                  ariaLabel={t('labelWorkspace')}
                   className="w-full"
-                  renderPrefix={anyColour ? (o) => (
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: dotFor(workspaces.find((w) => w.id === o.value)) || 'transparent' }}
-                    />
-                  ) : undefined}
+                  renderPrefix={(o) => <WorkspaceDot color={workspaces.find((w) => w.id === o.value)?.color} isDarkTheme={isDarkTheme} />}
                 />
               )}
-            </div>
-            <div>
-              <label htmlFor="preset-title" className="block text-xs text-fg2 mb-1">{t('labelDescription')}</label>
-              <input
-                id="preset-title"
-                type="text"
-                value={pageTitle}
-                onChange={(e) => setPageTitle(e.target.value)}
-                placeholder={t('placeholderDescription')}
-                className="w-full bg-control border border-stroke rounded-md px-3 py-2 text-sm placeholder-fg3"
-              />
-            </div>
-            {loading && <div className="text-xs text-fg3">{t('placeholderLoading')}</div>}
-            {loadFailed && <div className="text-xs text-danger">{t('errorLoadingExtras')}</div>}
+            </FieldRow>
+            {loading && <div className="text-xs text-fg2">{t('placeholderLoading')}</div>}
+            {loadFailed && <MessageBar intent="error">{t('errorLoadingExtras')}</MessageBar>}
             {defs.map((def) => (
               <ExtraFieldInput
                 key={def.name}
@@ -1052,21 +1017,18 @@ function PresetEditorDialog({ draft, workspaces, onCancel, onSave, onDelete }) {
                 onChange={(value) => setValues((current) => ({ ...current, [def.name]: value }))}
               />
             ))}
+            <DescriptionField id="preset-title" value={pageTitle} onChange={(e) => setPageTitle(e.target.value)} />
             {/* Required fields are marked but not enforced here: they only have to be filled in
                 before a timer stops. */}
             {defs.some((def) => def.required) && (
-              <p className="text-xs text-fg3">{t('hintPresetRequired')}</p>
+              <p className="text-xs text-fg2">{t('hintPresetRequired')}</p>
             )}
           </section>
 
           {/* Removing lives here, with the preset it removes, rather than in the list. */}
           {onDelete && (
-            <button
-              type="button"
-              onClick={() => setConfirmRemove(true)}
-              className="self-start flex items-center gap-1.5 px-2 py-1.5 rounded-md text-sm text-danger hover:bg-subtle-hover active:bg-control-pressed transition-colors"
-            >
-              <Delete20Regular className="w-4 h-4" />
+            <button type="button" onClick={() => setConfirmRemove(true)} className={`${buttonSubtleDanger} self-start`}>
+              <Delete20Regular aria-hidden="true" className="w-4 h-4" />
               {t('titleRemovePreset')}
             </button>
           )}
@@ -1079,65 +1041,63 @@ function PresetEditorDialog({ draft, workspaces, onCancel, onSave, onDelete }) {
               await onSave({ workspaceId, presetId: draft.presetId, name, pageTitle, extraValues: values });
             }}
             disabled={!name.trim() || !workspaceId || saving}
-            className="flex-1 py-2 rounded-md bg-accent hover:bg-accent-hover active:bg-accent-pressed text-on-accent text-sm font-semibold disabled:opacity-40 disabled:pointer-events-none"
+            className={`${buttonPrimary} flex-1`}
           >
             {t('btnSave')}
           </button>
-          <button
-            type="button"
-            onClick={onCancel}
-            className="flex-1 py-2 rounded-md bg-control hover:bg-control-hover active:bg-control-pressed border border-stroke text-sm"
-          >
+          <button type="button" onClick={onCancel} className={`${button} flex-1`}>
             {t('btnCancel')}
           </button>
         </div>
       </div>
 
       {confirmRemove && (
-        <div className="fixed inset-0 bg-smoke flex items-center justify-center z-[60] px-4">
-          <div className="bg-dialog border border-surface-stroke rounded-lg shadow-dialog p-4 max-w-xs w-full">
-            <p className="text-sm text-fg1 mb-1">{t('confirmRemovePresetTitle')}</p>
-            <p className="text-xs text-fg3 mb-4 truncate">&ldquo;{draft.name}&rdquo;</p>
-            <div className="flex gap-2 justify-end">
-              <button
-                type="button"
-                onClick={() => setConfirmRemove(false)}
-                className="px-3 py-1.5 text-sm text-fg2 hover:text-fg1 transition-colors"
-              >
-                {t('btnCancel')}
-              </button>
-              <button
-                type="button"
-                onClick={onDelete}
-                className="px-3 py-1.5 text-sm bg-red-700 hover:bg-red-600 text-white rounded-md font-medium transition-colors"
-              >
-                {t('btnRemove')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title={t('confirmRemovePresetTitle')}
+          subject={draft.name}
+          confirmLabel={t('btnRemove')}
+          onConfirm={onDelete}
+          onCancel={() => setConfirmRemove(false)}
+        />
       )}
+    </div>
+  );
+}
+
+/** A small dialog that asks before something is removed: Cancel, and the removing action in red. */
+function ConfirmDialog({ title, subject, confirmLabel, onConfirm, onCancel }) {
+  return (
+    <div className={`${dialogBackdrop} z-[60]`} role="dialog" aria-modal="true" aria-labelledby="confirm-dialog-title">
+      <div className={`${dialog} max-w-xs`}>
+        <h2 id="confirm-dialog-title" className="text-sm font-semibold text-fg1 mb-1">{title}</h2>
+        <p className="text-xs text-fg2 mb-4 truncate">&ldquo;{subject}&rdquo;</p>
+        <div className="flex gap-2 justify-end">
+          <button type="button" onClick={onCancel} className={buttonSubtle}>
+            {t('btnCancel')}
+          </button>
+          <button type="button" onClick={onConfirm} className={buttonDanger}>
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
 
 function DeletedPageDialog({ info, onDismiss }) {
   return (
-    <div className="fixed inset-0 bg-smoke flex items-center justify-center z-50 px-4">
-      <div className="bg-dialog border border-surface-stroke rounded-lg shadow-dialog p-4 max-w-xs w-full">
-        <p className="text-sm font-semibold text-fg1 mb-2">{t('deletedPageTitle')}</p>
+    <div className={`${dialogBackdrop} z-50`} role="dialog" aria-modal="true" aria-labelledby="deleted-page-title">
+      <div className={`${dialog} max-w-xs`}>
+        <h2 id="deleted-page-title" className="text-sm font-semibold text-fg1 mb-2">{t('deletedPageTitle')}</h2>
         <p className="text-xs text-fg2 mb-2">{t('deletedPageBody')}</p>
         {info.title && (
-          <p className="text-xs text-fg2 bg-control rounded px-2 py-1 mb-2 truncate">
+          <p className="text-xs text-fg2 bg-control rounded-md px-2 py-1 mb-2 truncate">
             &ldquo;{info.title}&rdquo;
           </p>
         )}
-        <p className="text-xs text-fg3 mb-4">{t('deletedPageHint')}</p>
+        <p className="text-xs text-fg2 mb-4">{t('deletedPageHint')}</p>
         <div className="flex justify-end">
-          <button
-            onClick={onDismiss}
-            className="px-3 py-1.5 text-sm bg-control hover:bg-control-hover active:bg-control-pressed border border-stroke rounded-md transition-colors"
-          >
+          <button type="button" onClick={onDismiss} className={button}>
             {t('deletedPageConfirm')}
           </button>
         </div>
@@ -1146,9 +1106,23 @@ function DeletedPageDialog({ info, onDismiss }) {
   );
 }
 
-function RunningTimerItem({ rt, isActive, onLoad, onStop, onDelete, onOpenUrl }) {
+/** A list section of the timer: a heading, then its rows in one card with thin lines between them. */
+function ListSection({ heading, children }) {
+  return (
+    <section className="w-full shrink-0 mt-2">
+      <h2 className="text-sm leading-5 font-semibold text-fg1 mb-1.5 px-1">{heading}</h2>
+      {children}
+    </section>
+  );
+}
+
+const listCard = 'rounded-lg border border-stroke bg-layer divide-y divide-stroke overflow-hidden';
+const listRow = 'flex items-center gap-2.5 min-h-11 pl-3 pr-1 py-1.5';
+
+function RunningTimerItem({ rt, color, isActive, onLoad, onStop, onDelete, onOpenUrl }) {
   const showNotionLink = useStore((s) => s.showNotionLink);
   const showArchiveAction = useStore((s) => s.showArchiveAction);
+  const isDarkTheme = useIsDarkTheme();
   const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
@@ -1164,41 +1138,45 @@ function RunningTimerItem({ rt, isActive, onLoad, onStop, onDelete, onOpenUrl })
   return (
     <div
       onClick={isActive ? undefined : () => onLoad(rt)}
-      className={`flex items-center gap-2 px-3 py-2 bg-control rounded-md mb-1 transition-colors ${isActive ? 'opacity-60' : 'hover:bg-control-hover cursor-pointer'}`}
+      className={`${listRow} transition-colors ${isActive ? 'bg-subtle-hover' : 'hover:bg-subtle-hover cursor-pointer'}`}
     >
+      <WorkspaceDot color={color} isDarkTheme={isDarkTheme} />
       <div className="flex-1 min-w-0">
         <div className="text-sm truncate text-fg1">{rt.title}</div>
-        <div className="flex flex-col gap-0.5 text-xs text-fg3 mt-0.5">
+        <div className="flex items-center gap-2 text-xs leading-4 text-fg2">
+          <span className="tabular-nums text-success font-semibold shrink-0">{formatElapsed(elapsed)}</span>
           <span className="truncate">{rt.workspaceName}</span>
-          <span className="font-mono text-success font-semibold">{formatElapsed(elapsed)}</span>
         </div>
       </div>
-      <div className="flex items-center gap-1 shrink-0">
+      <div className="flex items-center shrink-0">
         {showNotionLink && rt.url && (
           <button
             onClick={(e) => { e.stopPropagation(); onOpenUrl(rt.url); }}
             title={t('titleOpenInNotion')}
-            className="text-fg3 hover:text-fg1 transition-colors flex items-center justify-center p-1"
+            aria-label={`${t('titleOpenInNotion')}: ${rt.title}`}
+            className={iconButtonSmall}
           >
-            <Open20Regular className="w-4 h-4" />
+            <Open20Regular aria-hidden="true" className="w-4 h-4" />
           </button>
         )}
         {showArchiveAction && (
-        <button
-          onClick={(e) => { e.stopPropagation(); onDelete(rt); }}
-          title={t('titleDeleteEntry')}
-          className="text-fg3 hover:text-danger transition-colors flex items-center justify-center p-1"
-        >
-          <Delete20Regular className="w-4 h-4" />
-        </button>
+          <button
+            onClick={(e) => { e.stopPropagation(); onDelete(rt); }}
+            title={t('titleDeleteEntry')}
+            aria-label={`${t('titleDeleteEntry')}: ${rt.title}`}
+            className={`${iconButtonSmall} hover:text-danger`}
+          >
+            <Delete20Regular aria-hidden="true" className="w-4 h-4" />
+          </button>
         )}
         {!isActive && (
           <button
             onClick={(e) => { e.stopPropagation(); onStop(rt); }}
             title={t('titleStopRunningTimer')}
-            className="text-fg3 hover:text-danger transition-colors flex items-center justify-center p-1"
+            aria-label={`${t('titleStopRunningTimer')}: ${rt.title}`}
+            className={`${iconButtonSmall} hover:text-danger`}
           >
-            <Stop20Regular className="w-4 h-4" />
+            <Stop20Regular aria-hidden="true" className="w-4 h-4" />
           </button>
         )}
       </div>
@@ -1206,84 +1184,70 @@ function RunningTimerItem({ rt, isActive, onLoad, onStop, onDelete, onOpenUrl })
   );
 }
 
-/** Quick-start preset chips, shown when an API key is set and any workspace
- *  has presets, in both the idle form and the running view. Clicking one while a timer is already
- *  running goes through `applyPreset`'s "already running" confirmation. */
-function PresetChips({ workspaces, signedIn, onApplyPreset, onManageClick, onNewClick, className = '' }) {
+/** Quick-start preset chips, shown when signed in and a workspace exists, in both the idle
+ *  form and the running view: 4px-corner buttons with the workspace's colour dot. Clicking one
+ *  while a timer is already running goes through `applyPreset`'s "already running" confirmation. */
+function PresetChips({ workspaces, signedIn, onApplyPreset, onManageClick, onNewClick }) {
   const isDarkTheme = useIsDarkTheme();
-  // Hidden (not just disabled) without an API key, same as on Android.
+  // Hidden (not just disabled) while signed out, same as on Android.
   if (!signedIn || workspaces.length === 0) return null;
+  const chip = 'h-8 min-w-0 max-w-full px-3 rounded-md border text-sm text-fg1 inline-flex items-center gap-2 transition-colors';
   // Before the first preset, one quiet chip creates it.
   if (!workspaces.some((w) => (w.presets?.length ?? 0) > 0)) {
     return (
-      <div className={`w-full flex ${className}`}>
-        <button
-          onClick={onNewClick}
-          className="flex items-center gap-1 px-2.5 py-1 border border-dashed border-stroke-strong rounded-full text-xs text-fg2 hover:text-fg1 hover:bg-subtle-hover transition-colors"
-        >
-          <AddPreset20Regular className="w-3 h-3 shrink-0" />
+      <div className="w-full shrink-0 flex">
+        <button onClick={onNewClick} className={`${chip} border-dashed border-stroke-strong text-fg2 hover:text-fg1 hover:bg-subtle-hover`}>
+          <Add20Regular aria-hidden="true" className="w-4 h-4 shrink-0" />
           {t('presetNew')}
         </button>
       </div>
     );
   }
+  const anyColour = workspaces.some((w) => w.color?.trim());
   return (
-    <div className={`w-full flex flex-wrap items-center gap-1.5 ${className}`}>
+    <div className="w-full shrink-0 flex flex-wrap items-center gap-1.5">
       {workspaces.flatMap((w) =>
-        (w.presets || []).map((preset) => {
-          const hex = w.color?.trim();
-          const accent = hex ? getWorkspaceAccentColor(hex, isDarkTheme) : null;
-          const chipStyle = accent
-            ? { borderColor: accent + '66', color: accent, backgroundColor: accent + '22' }
-            : {};
-          const label = preset.name;
+        (w.presets || []).map((preset) => (
           // The label only truncates once the chip would overflow the row,
           // instead of being cut off at a fixed width.
-          return (
-            <button
-              key={`${w.id}:${preset.id}`}
-              onClick={() => onApplyPreset(w.id, preset)}
-              title={label}
-              style={chipStyle}
-              className="flex items-center gap-1 min-w-0 max-w-full px-2.5 py-1 bg-control hover:bg-control-hover border border-stroke hover:border-stroke-strong rounded-full text-xs text-fg2 hover:text-fg1 transition-colors"
-            >
-              <Play20Regular className="w-3 h-3 shrink-0" />
-              <span className="min-w-0 truncate">{label}</span>
-            </button>
-          );
-        })
+          <button
+            key={`${w.id}:${preset.id}`}
+            onClick={() => onApplyPreset(w.id, preset)}
+            title={`${preset.name} (${w.name})`}
+            className={`${chip} border-stroke bg-control hover:bg-control-hover active:bg-control-pressed`}
+          >
+            {anyColour && <WorkspaceDot color={w.color} isDarkTheme={isDarkTheme} />}
+            <span className="min-w-0 truncate">{preset.name}</span>
+          </button>
+        ))
       )}
-      <button
-        onClick={onManageClick}
-        title={t('presetsManageTitle')}
-        aria-label={t('presetsManageTitle')}
-        className="p-1 text-fg3 hover:text-fg1 hover:bg-subtle-hover rounded-full transition-colors flex items-center justify-center text-sm"
-      >
-        <Edit20Regular className="w-4 h-4" />
+      <button onClick={onManageClick} title={t('presetsManageTitle')} aria-label={t('presetsManageTitle')} className={iconButton}>
+        <Edit20Regular aria-hidden="true" className="w-4 h-4" />
       </button>
     </div>
   );
 }
 
 function OtherRunningTimers({ timers, activePageId, onLoad, onStop, onDelete, onOpenUrl }) {
+  const workspaces = useStore((s) => s.workspaces);
   if (!timers.length) return null;
   return (
-    <div className="w-full mt-6 pt-3 border-t border-stroke">
-      <div className="mb-2">
-        <span className="text-xs text-fg3">{t('runningTimersHeading')}</span>
+    <ListSection heading={t('runningTimersHeading')}>
+      <div className={listCard}>
+        {timers.map((rt) => (
+          <RunningTimerItem
+            key={rt.pageId}
+            rt={rt}
+            color={workspaces.find((w) => w.id === rt.workspaceId)?.color}
+            isActive={rt.pageId === activePageId}
+            onLoad={onLoad}
+            onStop={onStop}
+            onDelete={onDelete}
+            onOpenUrl={onOpenUrl}
+          />
+        ))}
       </div>
-      {timers.map((rt) => (
-        <RunningTimerItem
-          key={rt.pageId}
-          rt={rt}
-          isActive={rt.pageId === activePageId}
-          onLoad={onLoad}
-          onStop={onStop}
-          onDelete={onDelete}
-          onOpenUrl={onOpenUrl}
-        />
-      ))}
-    </div>
+    </ListSection>
   );
 }
 
@@ -1317,124 +1281,92 @@ function RecentEntries({ entries, workspaces, onDelete, onOpenUrl, onPlay }) {
   const retry = useStore((s) => s.loadRecentEntries);
   if (!entries.length && failed) {
     return (
-      <div className="w-full mt-6 pt-3 border-t border-stroke">
-        <span className="text-xs text-fg3">{t('recentEntriesHeading')}</span>
-        <div className="mt-2 flex items-center justify-between gap-3 text-sm text-fg2" role="status">
-          <span>{t('recentEntriesFailed')}</span>
-          <button
-            onClick={retry}
-            className="shrink-0 px-3 py-1 rounded-md bg-control hover:bg-control-hover active:bg-control-pressed border border-stroke text-sm"
-          >
-            {t('btnRetry')}
-          </button>
-        </div>
-      </div>
+      <ListSection heading={t('recentEntriesHeading')}>
+        <MessageBar intent="warning" action={{ label: t('btnRetry'), onClick: retry }}>
+          {t('recentEntriesFailed')}
+        </MessageBar>
+      </ListSection>
     );
   }
   if (!entries.length) return null;
   return (
-    <div className="w-full mt-6 pt-3 border-t border-stroke">
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-xs text-fg3">{t('recentEntriesHeading')}</span>
-      </div>
-      {entries.map((entry) => {
-        const wsColor = workspaces?.find((w) => w.id === entry.workspaceId)?.color?.trim();
-        const accent = wsColor ? getWorkspaceAccentColor(wsColor, isDarkTheme) : null;
-        return (
-          <div
-            key={entry.pageId}
-            className="flex items-center gap-2 px-3 py-2 rounded-md mb-1 transition-colors border-l-2"
-            style={
-              accent
-                ? { backgroundColor: accent + '1a', borderColor: accent }
-                : { backgroundColor: 'var(--color-control)', borderColor: 'transparent' }
-            }
-          >
+    <ListSection heading={t('recentEntriesHeading')}>
+      <div className={listCard}>
+        {entries.map((entry) => (
+          <div key={entry.pageId} className={listRow}>
+            <WorkspaceDot color={workspaces?.find((w) => w.id === entry.workspaceId)?.color} isDarkTheme={isDarkTheme} />
             <div className="flex-1 min-w-0">
-              <div className="text-sm truncate text-fg2">{entry.title}</div>
-              <div className="flex flex-col gap-0.5 text-xs text-fg3 mt-0.5">
-                <span className="truncate">{entry.workspaceName}</span>
-                <span className="font-mono text-fg3 whitespace-nowrap">{formatRecentRange(entry.startISO, entry.endISO)}</span>
-              </div>
+              <div className="text-sm truncate text-fg1">{entry.title}</div>
+              <div className="text-xs leading-4 text-fg2 truncate">{entry.workspaceName}</div>
+              <div className="text-xs leading-4 text-fg2 tabular-nums truncate">{formatRecentRange(entry.startISO, entry.endISO)}</div>
             </div>
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center shrink-0">
               {onPlay && (
                 <button
                   onClick={() => onPlay(entry)}
                   title={t('titleStartFromEntry')}
-                  className="text-fg3 hover:text-success transition-colors flex items-center justify-center p-1"
+                  aria-label={`${t('titleStartFromEntry')}: ${entry.title}`}
+                  className={`${iconButtonSmall} hover:text-success`}
                 >
-                  <Play20Regular className="w-4 h-4" />
+                  <Play20Regular aria-hidden="true" className="w-4 h-4" />
                 </button>
               )}
               {showNotionLink && entry.url && (
                 <button
                   onClick={() => onOpenUrl(entry.url)}
                   title={t('titleOpenInNotion')}
-                  className="text-fg3 hover:text-fg1 transition-colors flex items-center justify-center p-1"
+                  aria-label={`${t('titleOpenInNotion')}: ${entry.title}`}
+                  className={iconButtonSmall}
                 >
-                  <Open20Regular className="w-4 h-4" />
+                  <Open20Regular aria-hidden="true" className="w-4 h-4" />
                 </button>
               )}
               {showArchiveAction && (
                 <button
                   onClick={() => onDelete(entry)}
                   title={t('titleDeleteEntry')}
-                  className="text-fg3 hover:text-danger transition-colors flex items-center justify-center p-1"
+                  aria-label={`${t('titleDeleteEntry')}: ${entry.title}`}
+                  className={`${iconButtonSmall} hover:text-danger`}
                 >
-                  <Delete20Regular className="w-4 h-4" />
+                  <Delete20Regular aria-hidden="true" className="w-4 h-4" />
                 </button>
               )}
             </div>
           </div>
-        );
-      })}
-    </div>
+        ))}
+      </div>
+    </ListSection>
   );
 }
-
 
 function DeleteConfirmDialog({ title, onConfirm, onCancel }) {
   return (
-    <div className="fixed inset-0 bg-smoke flex items-center justify-center z-50 px-4">
-      <div className="bg-dialog border border-surface-stroke rounded-lg shadow-dialog p-4 max-w-xs w-full">
-        <p className="text-sm text-fg1 mb-1">{t('confirmDeleteTitle')}</p>
-        <p className="text-xs text-fg3 mb-4 truncate">"{title}"</p>
-        <div className="flex gap-2 justify-end">
-          <button
-            onClick={onCancel}
-            className="px-3 py-1.5 text-sm text-fg2 hover:text-fg1 transition-colors"
-          >
-            {t('btnCancel')}
-          </button>
-          <button
-            onClick={onConfirm}
-            className="px-3 py-1.5 text-sm bg-red-700 hover:bg-red-600 text-white rounded-md font-medium transition-colors"
-          >
-            {t('confirmDeleteConfirm')}
-          </button>
-        </div>
-      </div>
-    </div>
+    <ConfirmDialog
+      title={t('confirmDeleteTitle')}
+      subject={title}
+      confirmLabel={t('confirmDeleteConfirm')}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />
   );
 }
 
-/** The view shown instead of the timer while `step` ('signIn' or 'workspace') is not set up. */
+/**
+ * The view shown instead of the timer while `step` ('signIn' or 'workspace') is not set up:
+ * a 56px tinted circle with an icon, one title, one sentence and one primary button.
+ */
 function SetupNeeded({ step, onOpenSettings }) {
   const Icon = step === 'signIn' ? Key20Regular : Briefcase20Regular;
   const title = step === 'signIn' ? t('setupConnectTitle') : t('setupWorkspaceTitle');
   const body = step === 'signIn' ? t('setupConnectBody') : t('setupWorkspaceBody');
   return (
     <div className="flex-1 flex flex-col items-center justify-center gap-2 px-8 py-6 overflow-y-auto text-center">
-      <div className="w-16 h-16 mb-2 rounded-full bg-control flex items-center justify-center text-accent">
-        <Icon className="w-8 h-8" />
+      <div className="w-14 h-14 mb-2 rounded-full bg-accent/15 flex items-center justify-center text-accent">
+        <Icon aria-hidden="true" className="w-7 h-7" />
       </div>
-      <h2 className="text-base font-semibold text-fg1">{title}</h2>
+      <h2 className="text-base leading-[22px] font-semibold text-fg1">{title}</h2>
       <p className="text-sm text-fg2 max-w-xs">{body}</p>
-      <button
-        onClick={onOpenSettings}
-        className="mt-2 px-4 py-2 rounded-md bg-accent hover:bg-accent-hover active:bg-accent-pressed text-on-accent text-sm font-semibold"
-      >
+      <button type="button" onClick={onOpenSettings} className={`${buttonPrimary} mt-2`}>
         {t('setupOpenSettings')}
       </button>
     </div>

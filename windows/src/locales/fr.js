@@ -38,12 +38,12 @@ export default {
   titleDeleteWorkspaceDisabled: 'Arrêtez le minuteur d\'abord',
   titleMoveUp: 'Monter',
   titleMoveDown: 'Descendre',
-  btnAddWorkspace: '+ Ajouter un espace',
+  btnAddWorkspace: 'Ajouter un espace',
   labelAlwaysOnTop: 'Garder la fenêtre au-premier plan',
   labelStartWithWindows: 'Lancer avec Windows',
   labelNotionActions: 'Actions Notion',
-  labelShowNotionLink: 'Afficher le lien « Ouvrir dans Notion » sur les minuteurs actifs/récents',
-  labelShowArchiveAction: 'Afficher l’action d’archivage sur les minuteurs actifs/récents',
+  labelShowNotionLink: 'Afficher le lien « Ouvrir dans Notion »',
+  labelShowArchiveAction: 'Afficher l’action d’archivage',
 
   // Notion-page sync
   labelSync: 'Synchronisation',
@@ -80,7 +80,7 @@ export default {
   loadingProperties: 'Chargement…',
   sectionExtraFields: 'Champs supplémentaires (facultatif)',
   hintExtraFields: 'Jusqu’à cinq champs de plus, à remplir dans le minuteur.',
-  btnAddExtraField: '+ Ajouter un champ',
+  btnAddExtraField: 'Ajouter un champ',
   titleRemoveExtraField: 'Supprimer le champ',
   placeholderSelectField: 'Sélectionner le champ…',
   labelRequiredField: 'Requis',
@@ -126,7 +126,6 @@ export default {
   btnRestartToUpdate: 'Redémarrer',
 
   // Back button
-  btnBack: '←',
   titleBack: 'Retour',
   titleSettings: 'Paramètres',
 
@@ -149,7 +148,7 @@ export default {
 
   // Theme
   labelTheme: 'Apparence',
-  theme_auto: 'Auto',
+  theme_auto: 'Système',
   theme_light: 'Clair',
   theme_dark: 'Sombre',
 
@@ -200,4 +199,16 @@ export default {
   labelTimeFormat: 'Format d\'heure',
   opt12h: '12 heures (AM/PM)',
   opt24h: '24 heures',
+
+  // Settings hub, switches and summaries
+  hintNotionActions: 'Sur les minuteurs actifs et récents.',
+  switchOn: 'Activé',
+  switchOff: 'Désactivé',
+  labelThemeMode: 'Thème',
+  groupWindows: 'Windows',
+  summaryNotSignedIn: 'Non connecté',
+  summaryNotionLink: 'Lien « Ouvrir dans Notion »',
+  summaryArchive: 'archivage',
+  summarySyncOn: 'Activé sur cet appareil',
+  summarySyncOff: 'Désactivé sur cet appareil',
 };

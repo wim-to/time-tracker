@@ -49,6 +49,11 @@ export function setLocale(locale) {
   }
 }
 
+/** The language in use (one of the bundled locale tags), also when the setting is "system". */
+export function resolvedLocale() {
+  return resolvedLocaleStr;
+}
+
 export function t(key) {
   const strings = locales[resolvedLocaleStr] || enGB;
   return strings[key] ?? enGB[key] ?? key;

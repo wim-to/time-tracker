@@ -59,6 +59,22 @@ export function findByLabel(doc, wanted, mode = 'exact') {
 }
 
 /**
+ * Runs inside the page: the setting card of Settings (a button that opens a sub-page) whose
+ * title is `title`. Its summary line is not part of the match, so "Notion" finds the Notion
+ * card whatever it says below. Returns the button or null.
+ */
+export function findCard(doc, title) {
+  const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
+  const want = norm(title);
+  if (!want) return null;
+  for (const button of Array.from(doc.querySelectorAll('button'))) {
+    const heading = button.querySelector('[data-card-title]');
+    if (heading && !button.disabled && norm(heading.textContent) === want) return button;
+  }
+  return null;
+}
+
+/**
  * Runs inside the page: the select that has an option with the text `optionText`, and that
  * option's value, as { select, value }; or null. Used to choose a language or a format.
  */

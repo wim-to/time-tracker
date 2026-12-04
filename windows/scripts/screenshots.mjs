@@ -13,7 +13,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileS
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { buildReport, findByLabel, findOption, parseSteps, pickPageTarget, settingsFolder, shotName, textShown } from './screenshots-lib.mjs';
+import { buildReport, findByLabel, findCard, findOption, parseSteps, pickPageTarget, settingsFolder, shotName, textShown } from './screenshots-lib.mjs';
 
 const APP_DIR = resolve(import.meta.dirname, '..');
 const OUT = resolve(process.argv[2] || 'screenshots-out');
@@ -189,75 +189,134 @@ async function step(flow, name, detail, check) {
 }
 
 // ---- The walk through Time Tracker (what is on screen without signing in) ----
-// A fresh settings folder: signed out, which makes the app open Settings first; Back shows the
-// set-up screen. English (the machine's language), light. The window is
-// a fixed 340 x 620 widget, so there is no narrow or wide variant. Signing in to Notion (a button
-// in Settings opens the browser) is never clicked, so the timer, workspaces and entries are not covered.
+// A fresh settings folder: signed out, which makes the app open Settings first: a hub of cards,
+// five of which open a sub-page; Back on the hub shows the set-up screen. English (the machine's
+// language), light. The window is a fixed 340 x 620 widget, so there is no narrow or wide variant.
+// Signing in to Notion (a button on the Notion page opens the browser) is never clicked, so the
+// timer, workspaces and entries are not covered.
 
-/** Scrolls the element whose own text is `text` to the top of the view. */
-const scrollToText = (text) =>
-  evaluate(`(() => { const want = ${JSON.stringify(text)}.toLowerCase();
-    const el = [...document.querySelectorAll('label, h1, h2, p, span, div')].find((e) => e.children.length === 0 && e.textContent.trim().toLowerCase() === want);
-    if (!el) return false; el.scrollIntoView({ block: 'start' }); return true; })()`);
+/** Opens the sub-page of the setting card with this title. */
+async function openCard(title) {
+  await waitFor(`a setting card "${title}"`, () => evaluate(`(() => { const el = ${inPage(findCard, title)}; if (!el) return false; el.click(); return true; })()`));
+}
 
-/** Clicks a check box and returns whether it changed: [before, after]. The app saves the setting first, so the box is read a moment later. */
+/** Clicks a switch and returns whether it changed: [before, after]. The app saves the setting first, so the switch is read a moment later. */
 const toggle = (label, mode) =>
-  evaluate(`(async () => { const el = ${inPage(findByLabel, label, mode)}; if (!el) return null; const before = el.checked; el.click();
-    await new Promise((done) => setTimeout(done, 500)); return [before, el.checked]; })()`);
+  evaluate(`(async () => { const el = ${inPage(findByLabel, label, mode)}; if (!el || el.getAttribute('role') !== 'switch') return null;
+    const before = el.getAttribute('aria-checked'); el.click();
+    await new Promise((done) => setTimeout(done, 500)); return [before, el.getAttribute('aria-checked')]; })()`);
+
+/** Presses a key, the way the keyboard does. */
+async function press(key) {
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode: key === 'Escape' ? 27 : 0 });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: key === 'Escape' ? 27 : 0 });
+  await sleep(200);
+}
 
 const rootClass = (name) => evaluate(`document.documentElement.classList.contains(${JSON.stringify(name)})`);
+/** The text of the page's heading: "Settings" on the hub, the page's name on a sub-page. */
+const heading = () => evaluate("(document.querySelector('h1') || {}).textContent || ''");
+const waitHeading = (text) => waitFor(`the heading "${text}"`, async () => (await heading()).trim() === text);
 
 async function walk() {
   await viewport(340, 620);
   await waitFor('the first screen', async () => (await pageText()).trim() !== '', 30);
 
   let flow = 'English, light';
-  await step(flow, 'First start: Settings', 'Signed out, the app opens Settings: the Notion sign-in, Sync and Workspaces', async () => {
-    await waitText('Sign in and choose the Notion pages and databases the app may use.');
+  await step(flow, 'First start: Settings hub', 'Signed out, the app opens Settings: cards for Notion, Workspaces, Notion entry actions, Appearance and Sync, each with its current value, then "Windows" with two switches', async () => {
+    await waitHeading('Settings');
+    await waitText('Not signed in');
     await waitText('No workspaces yet.');
+    await waitText('Notion entry actions');
+    await waitText('Start with Windows');
     await waitFor('the light theme', () => rootClass('light'));
   });
-  await step(flow, 'Add workspace needs a sign-in', 'The button "+ Add workspace" is there but switched off', async () => {
+  await step(flow, 'A switch on the hub', 'The switch "Keep window on top" flips from On to Off and back', async () => {
+    const [before, after] = (await toggle('Keep window on top')) || [];
+    if (before === undefined || before === after) throw new Error('The switch did not change');
+    await waitText(after === 'true' ? 'On' : 'Off');
+    const [, back] = (await toggle('Keep window on top')) || [];
+    if (back !== before) throw new Error('The switch did not change back');
+  });
+  await step(flow, 'Notion page', 'The Notion card opens its page: "Settings › Notion" with the sign-in', async () => {
+    await openCard('Notion');
+    await waitHeading('Notion');
+    await waitText('Sign in and choose the Notion pages and databases the app may use.');
+    await waitText('Sign in with Notion');
+  });
+  await step(flow, 'Back to the hub', 'The back arrow returns to the hub', async () => {
+    await click('Back');
+    await waitHeading('Settings');
+    await waitText('Windows');
+  });
+  await step(flow, 'Workspaces page: adding needs a sign-in', 'A message bar says "Not signed in to Notion." and "Add workspace" is switched off', async () => {
+    await openCard('Workspaces');
+    await waitHeading('Workspaces');
+    await waitText('Not signed in to Notion.');
     const off = await evaluate("[...document.querySelectorAll('button')].some((b) => b.textContent.includes('Add workspace') && b.disabled)");
-    if (!off) throw new Error('"+ Add workspace" is not switched off while signed out');
+    if (!off) throw new Error('"Add workspace" is not switched off while signed out');
   });
-  await step(flow, 'Window options', 'A check box flips: "Keep window on top"', async () => {
-    await scrollToText('Keep window on top');
-    const [before, after] = (await toggle('Keep window on top', 'contains')) || [];
-    if (before === undefined || before === after) throw new Error('The check box did not change');
-    await toggle('Keep window on top', 'contains');
+  await step(flow, 'Escape goes back', 'The Escape key returns from the Workspaces page to the hub', async () => {
+    await press('Escape');
+    await waitHeading('Settings');
   });
-  await step(flow, 'Notion entry actions', 'The check box "Show Open in Notion link" flips', async () => {
-    await scrollToText('Notion entry actions');
+  await step(flow, 'Notion entry actions page', 'The switch "Show Open in Notion link" flips, and the hub shows it in the card\'s summary', async () => {
+    await openCard('Notion entry actions');
+    await waitHeading('Notion entry actions');
     const [before, after] = (await toggle('Open in Notion', 'contains')) || [];
-    if (before === undefined || before === after) throw new Error('The check box did not change');
+    if (before === undefined || before === after) throw new Error('The switch did not change');
+    await click('Back');
+    await waitHeading('Settings');
+    await waitText('Archive');
   });
-  await step(flow, 'Appearance and language', 'Appearance, Language, Date format and Time format at the bottom', async () => {
-    await scrollToText('Appearance');
+  await step(flow, 'Appearance page', 'Theme (System), Language, Date format and Time format, each a card with a drop-down list', async () => {
+    await openCard('Appearance');
+    await waitHeading('Appearance');
+    await waitText('Theme');
     await waitText('Time format');
-    await scrollToText('Time format');
+    const system = await evaluate("[...document.querySelectorAll('select')].some((s) => s.selectedOptions[0] && s.selectedOptions[0].textContent === 'System')");
+    if (!system) throw new Error('The theme list does not say "System"');
   });
 
   flow = 'English, dark';
-  await step(flow, 'Dark appearance', 'The whole app turns dark', async () => {
-    await scrollToText('Appearance');
-    await click('Dark');
+  await step(flow, 'Dark theme', 'Choosing Dark turns the whole app dark at once', async () => {
+    await choose('Dark');
     await waitFor('the dark theme', () => rootClass('dark'));
   });
-  await step(flow, 'Set-up screen in dark', 'Back from Settings shows "Connect to Notion", readable in dark', async () => {
+  await step(flow, 'Settings hub in dark', 'Back shows the hub in dark; the Appearance card now says Dark', async () => {
+    await click('Back');
+    await waitHeading('Settings');
+    await waitText('Dark, English');
+  });
+  await step(flow, 'Sync page in dark', 'Sync is switched off while signed out, with a message bar that says why', async () => {
+    await openCard('Sync');
+    await waitHeading('Sync');
+    await waitText('Not signed in to Notion.');
+    const off = await evaluate("[...document.querySelectorAll('[role=switch]')].some((b) => b.disabled)");
+    if (!off) throw new Error('The sync switch is not switched off while signed out');
+    await click('Back');
+    await waitHeading('Settings');
+  });
+  await step(flow, 'Set-up screen in dark', 'Back from the hub shows "Connect to Notion", readable in dark', async () => {
     await click('Back');
     await waitText('Connect to Notion');
     await waitText('Open settings');
   });
 
   flow = 'Dutch, dark';
-  await step(flow, 'Switch the language to Dutch', 'The settings are now in Dutch', async () => {
+  await step(flow, 'Switch the language to Dutch', 'The Appearance page is now "Instellingen › Weergave"', async () => {
     await click('Open settings');
-    await waitText('Workspaces');
-    await scrollToText('Language');
+    await openCard('Appearance');
     await choose('Nederlands');
+    await waitHeading('Weergave');
     await waitText('Instellingen');
+    await waitText('Thema');
+  });
+  await step(flow, 'Settings hub in Dutch', 'The hub and its summaries are in Dutch', async () => {
+    await click('Terug');
+    await waitHeading('Instellingen');
     await waitText('Werkruimtes');
+    await waitText('Niet aangemeld');
   });
   await step(flow, 'Set-up screen', 'Shows "Verbind met Notion"', async () => {
     await click('Terug');
@@ -265,13 +324,15 @@ async function walk() {
     await waitText('Naar instellingen');
   });
   flow = 'Dutch, light';
-  await step(flow, 'Light appearance', 'The whole app turns light', async () => {
+  await step(flow, 'Light theme', 'Choosing Licht turns the whole app light', async () => {
     await click('Naar instellingen');
-    await scrollToText('Weergave');
-    await click('Licht');
+    await openCard('Weergave');
+    await choose('Licht');
     await waitFor('the light theme', () => rootClass('light'));
   });
   await step(flow, 'Set-up screen', 'Shows "Verbind met Notion" in light', async () => {
+    await click('Terug');
+    await waitHeading('Instellingen');
     await click('Terug');
     await waitText('Verbind met Notion');
   });
