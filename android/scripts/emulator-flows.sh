@@ -140,7 +140,7 @@ adb logcat -c
 # docs/testing.md. What is covered: the setup screen, Settings, the workspace form, theme,
 # the app's own language setting, rotation and the largest text.
 
-# scroll_to STEP LABEL [--contains|--last]: swipes Settings up until LABEL is on screen (at most 8
+# scroll_to STEP LABEL [--contains|--last]: swipes the list up until LABEL is on screen (at most 8
 # times), and says so. The list is lazy: what is out of view isn't in the screen dump at all.
 scroll_to() {
   local step=$1 label=$2 i at
@@ -172,18 +172,24 @@ check_text explains "Sign in with Notion in Settings to start tracking time."
 check_text has-settings-button "Open settings"
 
 # ------------------------------------------------------------------ settings
+# Settings is a short list; each row opens a page of its own.
 FLOW=settings
 rec_start settings
 check_tap open "Open settings"
+check_text list-of-pages "Workspaces" 10
+check_tap notion-page "Notion"
 check_text sign-in-hint "Sign in and choose the Notion pages" 10
-check_text sync-switch "Sync settings between my devices"
-# Turning the phone keeps the screen.
+# Turning the phone keeps the page.
 rotate 1
-check_text landscape-keeps-settings "Sign in and choose the Notion pages"
+check_text landscape-keeps-page "Sign in and choose the Notion pages"
 rotate 0
-check_text portrait-keeps-settings "Sign in and choose the Notion pages"
-scroll_to workspaces-section "No workspaces yet."
-scroll_to add-workspace-button "Add workspace"
+check_text portrait-keeps-page "Sign in and choose the Notion pages"
+back
+check_tap sync-page "Sync"
+check_text sync-switch "Sync settings between my devices"
+back
+check_tap workspaces-page "Workspaces"
+check_text no-workspaces "No workspaces yet." 10
 # The workspace form opens, takes a name, and asks before throwing it away.
 check_tap add-workspace "Add workspace"
 check_text form "Time Entries database" 10
@@ -194,16 +200,19 @@ check_text typed-name "Tester"
 check_tap close-form "Cancel"
 check_text asks-to-save "Unsaved changes" 10
 check_tap discard "Discard"
-check_text back-in-settings "Sync settings between my devices"
+check_text back-on-workspaces "No workspaces yet."
+back
+check_text back-on-list "Appearance"
 rec_stop settings
 
 # ------------------------------------------------------------------ theme
 # The app's own theme choice (Settings > Appearance), then back to following the phone.
 FLOW=theme
-scroll_to appearance-section "Dark"
+check_tap appearance-page "Appearance"
 check_tap dark "Dark"
-check_text still-in-settings "Dynamic color"
+check_text still-on-page "Dynamic color"
 check_tap system "System"
+back
 back
 check_text back-on-setup "Connect to Notion"
 # The phone's own dark mode, while the app follows the phone.
@@ -218,19 +227,22 @@ sleep 2
 # switching back works too.
 FLOW=dutch
 check_tap open "Open settings"
-scroll_to language-section "Language"
-check_tap open-dropdown "System" --last
+check_tap language-page "Language"
+# The Language row shows the current choice and opens the list of languages.
+check_tap open-list "System"
 check_tap pick-dutch "Nederlands"
-check_text settings-in-dutch "Datumnotatie" 10
+check_text page-in-dutch "Datumnotatie" 10
 check_tap back "Terug"
+check_tap back-again "Terug"
 check_text setup-in-dutch "Verbind met Notion" 10
 check_text setup-button-in-dutch "Naar instellingen"
 check_tap open "Naar instellingen"
-scroll_to language-section "Taal"
-check_tap open-dropdown "Nederlands" --last
+check_tap language-page "Taal"
+check_tap open-list "Nederlands"
 check_tap pick-english "English"
-check_text settings-in-english "Date format" 10
+check_text page-in-english "Date format" 10
 check_tap back "Back"
+check_tap back-again "Back"
 check_text setup-in-english "Connect to Notion" 10
 
 # ------------------------------------------------------------------ largest text
@@ -241,7 +253,7 @@ adb shell settings put system font_scale 2.0
 start_app
 check_text opens "Connect to Notion" 20
 check_tap open "Open settings"
-check_text settings "Sign in and choose the Notion pages" 10
+check_text settings "Workspaces" 10
 check_tap back "Back"
 check_text back-on-setup "Connect to Notion"
 adb shell settings put system font_scale 1.0

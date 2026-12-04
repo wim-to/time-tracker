@@ -3,6 +3,7 @@ package to.wim.timetracker.ui.theme
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -10,6 +11,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import to.wim.timetracker.data.models.ThemeMode
 
 // Fallback palette (no dynamic color, or dynamic color turned off): the red of the app icon, with
@@ -90,6 +92,10 @@ private val DarkColors =
         surfaceContainerHighest = Color(0xFF3B3332),
     )
 
+// Material 3's type scale, with bold screen titles (top bars, empty states).
+private val AppTypography: Typography =
+    Typography().let { it.copy(titleLarge = it.titleLarge.copy(fontWeight = FontWeight.SemiBold)) }
+
 /** True when the device supports Material You dynamic color (Android 12+). */
 val dynamicColorSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -112,5 +118,5 @@ fun TimeTrackerTheme(
         else -> LightColors
     }
     SystemBarsFollowTheme(useDark)
-    MaterialTheme(colorScheme = colorScheme, content = content)
+    MaterialTheme(colorScheme = colorScheme, typography = AppTypography, content = content)
 }

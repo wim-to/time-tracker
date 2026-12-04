@@ -9,8 +9,8 @@ import androidx.compose.ui.unit.dp
 // containers the scale has no role for.
 
 object AppShapes {
-    /** Grouped settings, banners and other full-width containers. */
-    val Group: Shape = RoundedCornerShape(24.dp)
+    /** Cards, banners and other full-width containers: the outer corner of a group of tiles. */
+    val Group: Shape = RoundedCornerShape(20.dp)
 
     /** Rows and cards inside a list. */
     val Item: Shape = RoundedCornerShape(20.dp)

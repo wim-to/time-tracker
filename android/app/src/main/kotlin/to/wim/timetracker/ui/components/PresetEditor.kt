@@ -102,7 +102,7 @@ fun PresetEditorScreen(
             // details: the workspace, the description and the extra fields.
             Card(
                 shape = AppShapes.Group,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
