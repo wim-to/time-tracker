@@ -149,6 +149,7 @@
     <string name="deleted_page_hint">Zet de pagina terug vanuit de Notion-prullenbak of maak hem opnieuw aan als de registratie nodig is.</string>
     <string name="deleted_page_confirm">Sluiten</string>
     <string name="toast_update_error">Kon timer niet bijwerken</string>
+    <string name="toast_start_in_future">De starttijd kan niet in de toekomst liggen.</string>
 
     <!-- Additional New Strings -->
     <string name="warn_already_running_title">Timer is al actief</string>

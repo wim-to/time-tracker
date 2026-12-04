@@ -85,7 +85,7 @@ A Notion row appears with the running status. On Windows the tray stopwatch turn
 |---|---|
 | Edit the description | Title saved shortly after you stop typing (right away on **Enter** or when you click away) |
 | Change an extra field | Saved shortly after you stop typing |
-| Change **Start time** | Start corrected, e.g. if you forgot to press Start. On Windows a time later than now is refused |
+| Change **Start time** | Start corrected, e.g. if you forgot to press Start. A time later than now is refused |
 | Fill **End time** | Stops the timer at that time |
 
 ### Stop

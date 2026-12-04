@@ -149,6 +149,7 @@
     <string name="deleted_page_hint">Falls nötig, stelle die Seite aus dem Notion-Papierkorb wieder her oder erstelle sie manuell neu.</string>
     <string name="deleted_page_confirm">Schließen</string>
     <string name="toast_update_error">Timer konnte nicht aktualisiert werden</string>
+    <string name="toast_start_in_future">Die Startzeit darf nicht in der Zukunft liegen.</string>
 
     <!-- Additional New Strings -->
     <string name="warn_already_running_title">Timer läuft bereits</string>
