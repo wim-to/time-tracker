@@ -13,6 +13,9 @@ object RunningClock {
     /** Whole seconds since [startMs], never negative (a start in the future reads 0). */
     fun elapsedSeconds(startMs: Long, nowMs: Long): Long = ((nowMs - startMs) / 1000L).coerceAtLeast(0L)
 
+    /** True when [startMs] lies after [nowMs]: a running timer can't have started later than now. */
+    fun startsInFuture(startMs: Long, nowMs: Long): Boolean = startMs > nowMs
+
     /** The timer with its start moved to [newStartIso], and that start in milliseconds; null if it can't be read. */
     fun withNewStart(timer: ActiveTimer, newStartIso: String): Pair<ActiveTimer, Long>? {
         val startMs = runCatching { OffsetDateTime.parse(newStartIso).toInstant().toEpochMilli() }.getOrNull()

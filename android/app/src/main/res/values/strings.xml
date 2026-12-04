@@ -149,6 +149,7 @@
     <string name="deleted_page_hint">If this entry is needed, restore the page from Notion trash or recreate it manually.</string>
     <string name="deleted_page_confirm">Close</string>
     <string name="toast_update_error">Could not update timer</string>
+    <string name="toast_start_in_future">The start time can\'t be in the future.</string>
 
     <!-- Additional New Strings -->
     <string name="warn_already_running_title">Timer already running</string>

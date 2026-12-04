@@ -149,6 +149,7 @@
     <string name="deleted_page_hint">Si lo necesitas, restaura la página desde la papelera de Notion o vuelve a crearla.</string>
     <string name="deleted_page_confirm">Cerrar</string>
     <string name="toast_update_error">No se pudo actualizar el temporizador</string>
+    <string name="toast_start_in_future">La hora de inicio no puede estar en el futuro.</string>
 
     <!-- Additional New Strings -->
     <string name="warn_already_running_title">Temporizador activo</string>
