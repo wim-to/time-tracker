@@ -105,6 +105,43 @@ passwords, Notion API keys or `.env` files.
   `docs/testing.md`. Look and feel: follow Material 3 (the `material-design-3-ui` skill) and this
   app's own choices in `docs/design.md`.
 
+## Shared wording
+Shared settings and actions use the same words in every app and language (strings are kept in
+English, Dutch, German, French, Spanish and Italian).
+
+| Meaning | en | nl | de | fr | es | it |
+| --- | --- | --- | --- | --- | --- | --- |
+| Theme: follow the device | System | Systeem | System | Système | Sistema | Sistema |
+| Theme: light / dark | Light / Dark | Licht / Donker | Hell / Dunkel | Clair / Sombre | Claro / Oscuro | Chiaro / Scuro |
+| Settings section | Appearance | Weergave | Darstellung | Apparence | Apariencia | Aspetto |
+| Wallpaper colours | Dynamic color | Dynamische kleuren | Dynamische Farben | Couleurs dynamiques | Color dinámico | Colori dinamici |
+| Back | Back | Terug | Zurück | Retour | Atrás | Indietro |
+| Cancel / Save | Cancel / Save | Annuleren / Opslaan | Abbrechen / Speichern | Annuler / Enregistrer | Cancelar / Guardar | Annulla / Salva |
+| Clear | Clear | Wissen | Löschen | Effacer | Borrar | Cancella |
+| Retry | Retry | Opnieuw proberen | Wiederholen | Réessayer | Reintentar | Riprova |
+| Dynamic color, supporting text | Use colors from your wallpaper | Kleuren van je achtergrond gebruiken | Farben deines Hintergrundbilds verwenden | Utiliser les couleurs du fond d’écran | Usar los colores del fondo de pantalla | Usa i colori dello sfondo |
+| Go to settings | Open settings | Naar instellingen | Zu den Einstellungen | Ouvrir les paramètres | Abrir ajustes | Apri impostazioni |
+| Setup needed (Notion apps) | Connect to Notion | Verbind met Notion | Mit Notion verbinden | Connexion à Notion | Conéctate a Notion | Collegati a Notion |
+| Close a dialog that only shows something | Close | Sluiten | Schließen | Fermer | Cerrar | Chiudi |
+| Finish an editing mode | Done | Klaar | Fertig | OK | Listo | Fine |
+| Leave an account | Sign out | Uitloggen | Abmelden | Se déconnecter | Cerrar sesión | Esci |
+| Screen reader: reorder handle | Reorder | Volgorde wijzigen | Neu anordnen | Réorganiser | Reordenar | Riordina |
+| Screen reader: move a row | Move up / Move down | Omhoog / Omlaag | Nach oben / Nach unten | Monter / Descendre | Subir / Bajar | Sposta su / Sposta giù |
+
+- Prefer the shortest clear wording ("System", not "Follow device (Auto)").
+- American spelling in English ("color").
+- Address the user informally in Dutch, German, Spanish and Italian (je, du, tú, tu) and with
+  "vous" in French.
+- Labels and buttons in sentence case.
+- Help text only says what the screen doesn't: a consequence ("Your SIMKL lists stay as they
+  are"), where data goes, or a term people may not know. It never restates a label ("Hide
+  specials" needs no "Leave out special episodes"), describes a standard control (drag handles,
+  switches, tapping a row) or explains why the app was built this way. One sentence where
+  possible; longer setup steps go in an `ExpandableSetting` or the user guide.
+- Buttons name the action as briefly as the language allows; drop "mark as", "markeren als",
+  "als … markieren" and the like when the screen already makes it clear ("Gezien", not
+  "Markeren als gezien").
+
 ## Decisions stay in this repository
 A choice made for this app (a look, a component, a rule) applies to this app only.
 - Never copy it into the template (`wimvdon/android-app`) or another app's repository, and
