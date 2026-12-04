@@ -24,6 +24,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import to.wim.timetracker.service.TimerForegroundService
 import to.wim.timetracker.service.TimerPushService
+import to.wim.timetracker.ui.SettingsPage
 import to.wim.timetracker.ui.screens.SettingsScreen
 import to.wim.timetracker.ui.screens.TimerScreen
 import to.wim.timetracker.ui.theme.Motion
@@ -164,6 +165,68 @@ private fun AppNavigation(
         settingsViewModel.setTimerRunning(timerState.running)
     }
 
+    // The list of settings pages (page is null) and each page share one screen.
+    val settingsScreen: @Composable (SettingsPage?) -> Unit = { page ->
+        // Reload workspaces/settings into the timer screen whenever a settings page is left,
+        // regardless of how (back arrow, system back or gesture), no app restart needed.
+        DisposableEffect(Unit) {
+            onDispose { timerViewModel.refreshSettings() }
+        }
+        SettingsScreen(
+            page = page,
+            onOpenPage = { navController.navigate(it.route) { launchSingleTop = true } },
+            uiState = settingsState,
+            editState = editState,
+            isEditValid = editState?.let { settingsViewModel.isEditValid(it) } ?: false,
+            onBack = {
+                navController.popBackStack()
+            },
+            onSignIn = {
+                // Notion's sign-in page, in the browser. It comes back through the app link
+                // (handleSignInLink).
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(settingsViewModel.signInUrl())))
+                }.onFailure { e -> android.util.Log.e("MainActivity", "No browser to sign in with", e) }
+            },
+            onSignOut = settingsViewModel::signOut,
+            onMoveWorkspace = settingsViewModel::moveWorkspace,
+            onEditWorkspace = settingsViewModel::openEditWorkspace,
+            onDeleteWorkspace = settingsViewModel::deleteWorkspace,
+            onAddWorkspace = settingsViewModel::openAddWorkspace,
+            onCloseEdit = settingsViewModel::closeWorkspaceEdit,
+            onSaveWorkspace = settingsViewModel::saveWorkspace,
+            onWorkspaceNameChange = settingsViewModel::setWorkspaceName,
+            onTimeEntriesDbChange = settingsViewModel::setTimeEntriesDb,
+            onRefreshDatabases = settingsViewModel::loadDatabases,
+            onDatePropChange = settingsViewModel::setDateProp,
+            onStatusPropChange = settingsViewModel::setStatusProp,
+            onStatusRunningChange = settingsViewModel::setStatusRunning,
+            onStatusDoneChange = settingsViewModel::setStatusDone,
+            onRoundingChange = settingsViewModel::setRounding,
+            onDescriptionRequiredChange = settingsViewModel::setDescriptionRequired,
+            onColorChange = settingsViewModel::setColor,
+            onAddExtraProp = settingsViewModel::addExtraProp,
+            onRemoveExtraProp = settingsViewModel::removeExtraProp,
+            onExtraPropNameChange = settingsViewModel::setExtraPropName,
+            onExtraPropRequiredChange = settingsViewModel::setExtraPropRequired,
+            onExtraPropDefaultChange = settingsViewModel::setExtraPropDefault,
+            onThemeModeChange = settingsViewModel::setThemeMode,
+            onDynamicColorChange = settingsViewModel::setDynamicColor,
+            onSnackbarDismiss = settingsViewModel::clearSnackbar,
+            onLocaleChange = { locale ->
+                settingsViewModel.setLocale(locale) {
+                    (context as? android.app.Activity)?.recreate()
+                }
+            },
+            onDateFormatChange = settingsViewModel::setDateFormat,
+            onTimeFormatChange = settingsViewModel::setTimeFormat,
+            onShowNotionLinkChange = settingsViewModel::setShowNotionLink,
+            onShowArchiveActionChange = settingsViewModel::setShowArchiveAction,
+            onSyncEnabledChange = settingsViewModel::setSyncEnabled,
+            onDeleteSyncedSettings = settingsViewModel::deleteSyncedSettings
+        )
+    }
+
     // Material 3 shared-axis X: Settings comes in from the right and leaves the same way.
     val axisOffset = with(LocalDensity.current) { 30.dp.roundToPx() }
     NavHost(
@@ -184,7 +247,7 @@ private fun AppNavigation(
                 onStart = { timerViewModel.startTimer(it) },
                 onStop = timerViewModel::stopTimer,
                 onUpdateStartTime = timerViewModel::updateStartTime,
-                onNavigateToSettings = { navController.navigate("settings") },
+                onNavigateToSettings = { navController.navigate(SettingsPage.SETTINGS_ROUTE) },
                 onClearError = timerViewModel::clearError,
                 onRetryStop = { timerViewModel.stopTimer() },
                 onLoadRunningTimer = timerViewModel::loadRunningTimer,
@@ -218,63 +281,14 @@ private fun AppNavigation(
             )
         }
 
-        composable("settings") {
-            // Reload workspaces/settings into the timer screen whenever Settings is left,
-            // regardless of how (back arrow, system back or gesture), no app restart needed.
-            DisposableEffect(Unit) {
-                onDispose { timerViewModel.refreshSettings() }
-            }
-            SettingsScreen(
-                uiState = settingsState,
-                editState = editState,
-                isEditValid = editState?.let { settingsViewModel.isEditValid(it) } ?: false,
-                onBack = {
-                    navController.popBackStack()
-                },
-                onSignIn = {
-                    // Notion's sign-in page, in the browser. It comes back through the app link
-                    // (handleSignInLink).
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(settingsViewModel.signInUrl())))
-                    }.onFailure { e -> android.util.Log.e("MainActivity", "No browser to sign in with", e) }
-                },
-                onSignOut = settingsViewModel::signOut,
-                onMoveWorkspace = settingsViewModel::moveWorkspace,
-                onEditWorkspace = settingsViewModel::openEditWorkspace,
-                onDeleteWorkspace = settingsViewModel::deleteWorkspace,
-                onAddWorkspace = settingsViewModel::openAddWorkspace,
-                onCloseEdit = settingsViewModel::closeWorkspaceEdit,
-                onSaveWorkspace = settingsViewModel::saveWorkspace,
-                onWorkspaceNameChange = settingsViewModel::setWorkspaceName,
-                onTimeEntriesDbChange = settingsViewModel::setTimeEntriesDb,
-                onRefreshDatabases = settingsViewModel::loadDatabases,
-                onDatePropChange = settingsViewModel::setDateProp,
-                onStatusPropChange = settingsViewModel::setStatusProp,
-                onStatusRunningChange = settingsViewModel::setStatusRunning,
-                onStatusDoneChange = settingsViewModel::setStatusDone,
-                onRoundingChange = settingsViewModel::setRounding,
-                onDescriptionRequiredChange = settingsViewModel::setDescriptionRequired,
-                onColorChange = settingsViewModel::setColor,
-                onAddExtraProp = settingsViewModel::addExtraProp,
-                onRemoveExtraProp = settingsViewModel::removeExtraProp,
-                onExtraPropNameChange = settingsViewModel::setExtraPropName,
-                onExtraPropRequiredChange = settingsViewModel::setExtraPropRequired,
-                onExtraPropDefaultChange = settingsViewModel::setExtraPropDefault,
-                onThemeModeChange = settingsViewModel::setThemeMode,
-                onDynamicColorChange = settingsViewModel::setDynamicColor,
-                onSnackbarDismiss = settingsViewModel::clearSnackbar,
-                onLocaleChange = { locale ->
-                    settingsViewModel.setLocale(locale) {
-                        (context as? android.app.Activity)?.recreate()
-                    }
-                },
-                onDateFormatChange = settingsViewModel::setDateFormat,
-                onTimeFormatChange = settingsViewModel::setTimeFormat,
-                onShowNotionLinkChange = settingsViewModel::setShowNotionLink,
-                onShowArchiveActionChange = settingsViewModel::setShowArchiveAction,
-                onSyncEnabledChange = settingsViewModel::setSyncEnabled,
-                onDeleteSyncedSettings = settingsViewModel::deleteSyncedSettings
-            )
+        composable(SettingsPage.SETTINGS_ROUTE) { settingsScreen(null) }
+
+        // One page of Settings. Its name is part of the route, so the back stack brings the same
+        // page back after a rotation or when Android restarts the app.
+        composable(SettingsPage.PAGE_ROUTE) { entry ->
+            val page = SettingsPage.fromName(entry.arguments?.getString(SettingsPage.PAGE_ARGUMENT))
+            // A name this version doesn't know (saved by another version): show the list instead.
+            settingsScreen(page)
         }
     }
 }

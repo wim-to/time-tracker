@@ -13,6 +13,25 @@ This app's own design choices. They apply to this app only (see CLAUDE.md, "Deci
   surface does: labelled, full size, and never over the time. Because they sit on the cookie
   they are never see-through: busy, they keep their colour with a spinner; unavailable, they
   take a solid grey.
+- The grouped look: settings rows sit on tiles in `surfaceContainer` on the lighter page
+  (`surface`). Tiles that belong together form a group with 20dp outer corners, 4dp corners
+  and a 2dp gap between tiles, and 16dp to the screen edge. No divider lines. Row titles are
+  Title Medium. Cards (`AppShapes.Group`: the timer's fields, a preset's fields, banners) use
+  the same 20dp corner and tile colour.
+- Screen titles are bold (Title Large SemiBold in the theme: the top bars and empty states).
+  A settings page has a large bold title that shrinks into the bar on scroll, and its Back
+  arrow sits in a round container. Other top-bar icons are plain.
+- Settings is a short list of six rows in three untitled groups, each with an icon: Notion
+  (showing who is signed in) and Sync; Workspaces and Notion entry actions; Appearance and
+  Language. Each opens its own page; the app name and version close the list. Messages
+  ("Signed in", "Workspace saved") show on whichever page is open.
+- On those pages: a switch shows a check when it is on. The Sync page is about one switch, so
+  that switch is the page's one stand-out element (a pill in `primaryContainer`). Theme and
+  time format are connected buttons (two or three short options); language and date format
+  are rows that show the current value and open a list (seven languages; three date formats
+  are too wide for buttons on a phone). Workspaces are tiles with a pen and a drag handle,
+  and Add workspace is the last row of the group. Delete synced settings is a row with a red
+  bin, and still asks first.
 - Idle and running share one layout, top to bottom: preset chips; the workspace as the
   screen's title (Headline Small, its colour dot; idle, a button opening the workspace menu,
   each workspace with its dot); the cookie with Start or Stop; one card (`AppShapes.Group`)

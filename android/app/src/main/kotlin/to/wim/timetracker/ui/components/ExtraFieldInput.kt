@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import to.wim.timetracker.R
 import to.wim.timetracker.data.models.ExtraFieldDef
 import to.wim.timetracker.data.models.NamedOption
+import to.wim.timetracker.ui.theme.SettingSwitch
 
 /**
  * One of a workspace's extra Notion properties as a form field. Its name is the field's own
@@ -33,7 +34,7 @@ fun ExtraFieldInput(
     when (fieldDef.type) {
         "checkbox" -> {
             Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-                Switch(
+                SettingSwitch(
                     checked = value == "true",
                     onCheckedChange = { onValueChange(if (it) "true" else "false") }
                 )

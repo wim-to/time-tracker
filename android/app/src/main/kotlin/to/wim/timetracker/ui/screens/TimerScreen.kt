@@ -394,7 +394,7 @@ private fun IdleView(
                 )
             }
 
-            TimerDetailsCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+            TimerDetailsCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                 // Like required extra fields, a required description is enforced when
                 // the timer is stopped; starting stays a single tap.
                 val descriptionRequired = selectedWorkspace?.descriptionRequired == true
@@ -1364,7 +1364,7 @@ private fun PresetChips(
     }
 }
 
-/** The app's top bar: the title in Material 3's default (regular) style, actions on the right.
+/** The app's top bar: the title in the theme's bold Title Large, actions on the right.
  *  Transparent, so a running timer's tinted background runs up behind it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -121,7 +121,9 @@ class TimerForegroundService : Service() {
                 )
 
                 val rawStart = intent.getStringExtra(EXTRA_RAW_START) ?: ""
-                startMillis = parseIso(rawStart)
+                // A start the app can't read (a date without a time, set by hand in Notion) must not
+                // crash the service, which would then crash again on every launch.
+                startMillis = runCatching { parseIso(rawStart) }.getOrElse { System.currentTimeMillis() }
 
                 val elapsed = (System.currentTimeMillis() - startMillis) / 1000L
                 startForegroundCompat(buildNotification(elapsed.coerceAtLeast(0L)))

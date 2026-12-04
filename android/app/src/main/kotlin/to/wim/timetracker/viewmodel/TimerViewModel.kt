@@ -643,6 +643,9 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
      */
     fun startTimer(startAtMs: Long? = null) {
         val initial = _uiState.value
+        // A second tap (preset, recent entry, shortcut) while the first start is still being sent
+        // would create a second running entry in Notion.
+        if (initial.isStarting) return
         val workspace = initial.workspaces.firstOrNull { it.id == initial.selectedWorkspaceId } ?: return
         if (!initial.signedIn) { _uiState.update { it.copy(error = UiError.NOT_SIGNED_IN) }; return }
 

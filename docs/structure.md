@@ -101,9 +101,10 @@ time-tracker-for-notion/
             │   │   ├── TimerForegroundService.kt
             │   │   └── TimerPushService.kt   Firebase messages: a timer from Windows shows its notification here
             │   ├── ui/
-            │   │   ├── screens/              TimerScreen, SettingsScreen
+            │   │   ├── SettingsPage.kt       The pages of Settings and their routes
+            │   │   ├── screens/              TimerScreen, SettingsScreen (the list of pages and each page)
             │   │   ├── components/           WorkspaceModal, EditTimerModal, ExtraFieldInput, SearchableDropdown
-            │   │   └── theme/                Material 3 theme, workspace colours, shared design kit (Motion, Shapes, SystemBars, SettingsKit, EmptyState)
+            │   │   └── theme/                Material 3 theme, workspace colours, shared design kit (Motion, Shapes, SystemBars, Tiles, TopBars, SettingsKit, EmptyState)
             │   └── viewmodel/                TimerViewModel, SettingsViewModel
             └── res/
                 ├── drawable/, mipmap-anydpi-v26/   Generated launcher icon layers

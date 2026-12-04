@@ -2,30 +2,36 @@ package to.wim.timetracker.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import to.wim.timetracker.R
 import to.wim.timetracker.data.models.ThemeMode
 import to.wim.timetracker.data.models.Workspace
 import androidx.activity.compose.BackHandler
+import to.wim.timetracker.ui.SettingsPage
 import to.wim.timetracker.ui.components.WorkspaceModal
+import to.wim.timetracker.ui.theme.ChoiceButtons
+import to.wim.timetracker.ui.theme.ChoiceSetting
+import to.wim.timetracker.ui.theme.MainSwitch
+import to.wim.timetracker.ui.theme.SettingItem
+import to.wim.timetracker.ui.theme.Tile
+import to.wim.timetracker.ui.theme.TileDefaults
+import to.wim.timetracker.ui.theme.TileItem
+import to.wim.timetracker.ui.theme.TileRow
 import to.wim.timetracker.ui.theme.DragHandle
 import to.wim.timetracker.ui.theme.ReorderableColumn
 import to.wim.timetracker.ui.theme.AppearanceSettings
@@ -37,12 +43,16 @@ import to.wim.timetracker.ui.theme.SwitchSetting
 import to.wim.timetracker.ui.theme.rememberAppVersion
 import to.wim.timetracker.ui.theme.dynamicColorSupported
 import to.wim.timetracker.viewmodel.SettingsViewModel
-import to.wim.timetracker.ui.components.SearchableDropdown
-import to.wim.timetracker.data.models.NamedOption
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Settings: a short list of pages ([page] is null), or one of those pages with the settings of
+ * that subject. Messages and the workspace form work the same on each of them.
+ */
 @Composable
 fun SettingsScreen(
+    // The page to show, or null for the list of pages.
+    page: SettingsPage?,
+    onOpenPage: (SettingsPage) -> Unit,
     uiState: SettingsViewModel.UiState,
     editState: SettingsViewModel.WorkspaceEditState?,
     isEditValid: Boolean,
@@ -140,7 +150,7 @@ fun SettingsScreen(
         return
     }
 
-    var confirmDeleteSync by remember { mutableStateOf(false) }
+    var confirmDeleteSync by rememberSaveable { mutableStateOf(false) }
     if (confirmDeleteSync) {
         AlertDialog(
             onDismissRequest = { confirmDeleteSync = false },
@@ -157,230 +167,337 @@ fun SettingsScreen(
         )
     }
 
-    val themeOptions = listOf(
-        ThemeMode.AUTO to stringResource(R.string.theme_auto),
-        ThemeMode.LIGHT to stringResource(R.string.theme_light),
-        ThemeMode.DARK to stringResource(R.string.theme_dark),
-    )
-    val languageOptions = listOf(
-        NamedOption("system", stringResource(R.string.language_system)),
-        NamedOption("en", stringResource(R.string.language_en)),
-        NamedOption("nl", stringResource(R.string.language_nl)),
-        NamedOption("fr", stringResource(R.string.language_fr)),
-        NamedOption("de", stringResource(R.string.language_de)),
-        NamedOption("es", stringResource(R.string.language_es)),
-        NamedOption("it", stringResource(R.string.language_it))
-    )
-    // A locale pulled in from the Windows app arrives as a full tag ("en-GB", "nl-BE"), so the
-    // option is matched on the language subtag; otherwise the picker reads "System" while the
-    // app is actually rendering that language.
-    val localeLanguage = uiState.locale.lowercase().substringBefore('-').substringBefore('_')
-    val selectedLanguage = languageOptions.firstOrNull { it.id == localeLanguage } ?: languageOptions.first()
-    val dateFormatOptions = listOf(
-        NamedOption("DD/MM/YYYY", "DD/MM/YYYY"),
-        NamedOption("MM/DD/YYYY", "MM/DD/YYYY"),
-        NamedOption("YYYY-MM-DD", "YYYY-MM-DD")
-    )
-    val selectedDateFormat = dateFormatOptions.firstOrNull { it.id == uiState.dateFormat } ?: dateFormatOptions.first()
-    val timeFormatOptions = listOf(
-        NamedOption("24h", "24h"),
-        NamedOption("12h", "12h")
-    )
-    val selectedTimeFormat = timeFormatOptions.firstOrNull { it.id == uiState.timeFormat } ?: timeFormatOptions.first()
-
     SettingsScaffold(
-        title = stringResource(R.string.settings_title),
+        title = stringResource(page?.titleRes() ?: R.string.settings_title),
         backLabel = stringResource(R.string.btn_back),
         onBack = onBack,
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) {
-
-        // --- Connection: Notion sign-in and sync ---
-        item(key = "notion-account") {
-            SettingsSection(title = stringResource(R.string.label_notion_account)) {
-                val account = uiState.account
-                if (account != null) {
-                    ListItem(
-                        headlineContent = {
-                            Text(stringResource(R.string.signed_in_to, account.workspaceName.ifBlank { "Notion" }))
-                        },
-                        leadingContent = {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        },
-                        trailingContent = {
-                            TextButton(onClick = onSignOut) { Text(stringResource(R.string.btn_sign_out)) }
-                        }
-                    )
-                    SettingsBlock {
-                        // Notion's own page is where the shared pages are chosen, so this signs in again.
-                        OutlinedButton(onClick = onSignIn, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.btn_choose_pages))
-                        }
-                        Text(
-                            stringResource(R.string.choose_pages_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+        when (page) {
+            null -> {
+                // Signing in and what follows the account, then what the timer works with, then the app itself.
+                item(key = "connection") {
+                    SettingsSection(title = null) {
+                        PageRow(
+                            page = SettingsPage.Notion,
+                            summary = uiState.account?.let {
+                                stringResource(R.string.signed_in_to, it.workspaceName.ifBlank { "Notion" })
+                            },
+                            onOpenPage = onOpenPage
                         )
-                    }
-                } else SettingsBlock {
-                    Text(
-                        stringResource(R.string.sign_in_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Button(onClick = onSignIn, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.btn_sign_in))
+                        PageRow(SettingsPage.Sync, onOpenPage = onOpenPage)
                     }
                 }
+                item(key = "timer") {
+                    SettingsSection(title = null) {
+                        PageRow(SettingsPage.Workspaces, onOpenPage = onOpenPage)
+                        PageRow(SettingsPage.NotionActions, onOpenPage = onOpenPage)
+                    }
+                }
+                item(key = "app") {
+                    SettingsSection(title = null) {
+                        PageRow(SettingsPage.Appearance, onOpenPage = onOpenPage)
+                        PageRow(SettingsPage.Language, onOpenPage = onOpenPage)
+                    }
+                }
+                item(key = "footer") {
+                    SettingsFooter("${stringResource(R.string.app_name)} ${rememberAppVersion()}")
+                }
             }
-        }
 
-        item(key = "sync") {
-            SettingsSection(title = stringResource(R.string.label_sync)) {
-                SwitchSetting(
-                    title = stringResource(R.string.label_sync_enabled),
-                    summary = stringResource(R.string.sync_hint),
-                    checked = uiState.syncEnabled,
-                    onCheckedChange = { if (uiState.account != null) onSyncEnabledChange(it) }
+            SettingsPage.Notion -> item(key = page.name) {
+                NotionPage(uiState = uiState, onSignIn = onSignIn, onSignOut = onSignOut)
+            }
+
+            SettingsPage.Sync -> item(key = page.name) {
+                SyncPage(
+                    uiState = uiState,
+                    onSyncEnabledChange = onSyncEnabledChange,
+                    onDeleteSyncedSettings = { confirmDeleteSync = true }
                 )
-                if (uiState.account != null && uiState.syncEnabled && uiState.syncError != null) {
-                    SettingsBlock {
-                        Text(
-                            uiState.syncError,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-                if (uiState.account != null) {
-                    SettingsBlock {
-                        TextButton(onClick = { confirmDeleteSync = true }) {
-                            Text(stringResource(R.string.btn_delete_sync), color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                }
             }
-        }
 
-        // --- App features ---
-        item(key = "workspaces") {
-            SettingsSection(title = stringResource(R.string.label_workspaces)) {
-                if (uiState.workspaces.isEmpty()) {
-                    SettingsBlock {
-                        Text(
-                            stringResource(R.string.no_workspaces_yet),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                ReorderableColumn(
-                    items = uiState.workspaces,
-                    key = { it.id },
-                    onMove = onMoveWorkspace
-                ) { workspace ->
-                    WorkspaceListItem(
-                        workspace = workspace,
-                        onEdit = { onEditWorkspace(workspace) },
-                        handle = { DragHandle(handleModifier) }
+            SettingsPage.Workspaces -> item(key = page.name) {
+                WorkspacesPage(
+                    workspaces = uiState.workspaces,
+                    onMoveWorkspace = onMoveWorkspace,
+                    onEditWorkspace = onEditWorkspace,
+                    onAddWorkspace = onAddWorkspace
+                )
+            }
+
+            SettingsPage.NotionActions -> item(key = page.name) {
+                SettingsSection(title = null) {
+                    SwitchSetting(
+                        title = stringResource(R.string.label_show_notion_link),
+                        summary = null,
+                        checked = uiState.showNotionLink,
+                        onCheckedChange = onShowNotionLinkChange
+                    )
+                    SwitchSetting(
+                        title = stringResource(R.string.label_show_archive_action),
+                        summary = null,
+                        checked = uiState.showArchiveAction,
+                        onCheckedChange = onShowArchiveActionChange
                     )
                 }
-                SettingsBlock {
-                    OutlinedButton(onClick = onAddWorkspace, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                        Text(stringResource(R.string.btn_add_workspace))
-                    }
+            }
+
+            SettingsPage.Appearance -> item(key = page.name) {
+                val themeOptions = listOf(
+                    ThemeMode.AUTO to stringResource(R.string.theme_auto),
+                    ThemeMode.LIGHT to stringResource(R.string.theme_light),
+                    ThemeMode.DARK to stringResource(R.string.theme_dark),
+                )
+                SettingsSection(title = null) {
+                    AppearanceSettings(
+                        themeLabel = stringResource(R.string.label_theme_mode),
+                        themeOptions = themeOptions.map { it.second },
+                        selectedTheme = themeOptions.indexOfFirst { it.first == uiState.themeMode },
+                        onThemeSelect = { onThemeModeChange(themeOptions[it].first) },
+                        dynamicColorTitle = stringResource(R.string.label_dynamic_color),
+                        dynamicColorSummary = stringResource(R.string.dynamic_color_hint),
+                        dynamicColor = uiState.dynamicColor,
+                        onDynamicColorChange = onDynamicColorChange,
+                        dynamicColorSupported = dynamicColorSupported
+                    )
                 }
             }
-        }
 
-        item(key = "notion-actions") {
-            SettingsSection(title = stringResource(R.string.label_notion_actions)) {
-                SwitchSetting(
-                    title = stringResource(R.string.label_show_notion_link),
-                    summary = null,
-                    checked = uiState.showNotionLink,
-                    onCheckedChange = onShowNotionLinkChange
-                )
-                SwitchSetting(
-                    title = stringResource(R.string.label_show_archive_action),
-                    summary = null,
-                    checked = uiState.showArchiveAction,
-                    onCheckedChange = onShowArchiveActionChange
+            SettingsPage.Language -> item(key = page.name) {
+                LanguagePage(
+                    uiState = uiState,
+                    onLocaleChange = onLocaleChange,
+                    onDateFormatChange = onDateFormatChange,
+                    onTimeFormatChange = onTimeFormatChange
                 )
             }
         }
+    }
+}
 
-        // --- Appearance, then language and formats ---
-        item(key = "appearance") {
-            SettingsSection(title = stringResource(R.string.label_theme)) {
-                AppearanceSettings(
-                    themeLabel = stringResource(R.string.label_theme_mode),
-                    themeOptions = themeOptions.map { it.second },
-                    selectedTheme = themeOptions.indexOfFirst { it.first == uiState.themeMode },
-                    onThemeSelect = { onThemeModeChange(themeOptions[it].first) },
-                    dynamicColorTitle = stringResource(R.string.label_dynamic_color),
-                    dynamicColorSummary = stringResource(R.string.dynamic_color_hint),
-                    dynamicColor = uiState.dynamicColor,
-                    onDynamicColorChange = onDynamicColorChange,
-                    dynamicColorSupported = dynamicColorSupported
+private fun SettingsPage.titleRes(): Int =
+    when (this) {
+        SettingsPage.Notion -> R.string.label_notion_account
+        SettingsPage.Sync -> R.string.label_sync
+        SettingsPage.Workspaces -> R.string.label_workspaces
+        SettingsPage.NotionActions -> R.string.label_notion_actions
+        SettingsPage.Appearance -> R.string.label_theme
+        SettingsPage.Language -> R.string.label_language
+    }
+
+private fun SettingsPage.icon(): ImageVector =
+    when (this) {
+        SettingsPage.Notion -> Icons.Rounded.AccountCircle
+        SettingsPage.Sync -> Icons.Rounded.Sync
+        SettingsPage.Workspaces -> Icons.Rounded.Workspaces
+        SettingsPage.NotionActions -> Icons.Rounded.Checklist
+        SettingsPage.Appearance -> Icons.Rounded.Palette
+        SettingsPage.Language -> Icons.Rounded.Language
+    }
+
+/** A row of the list of pages. */
+@Composable
+private fun PageRow(
+    page: SettingsPage,
+    summary: String? = null,
+    onOpenPage: (SettingsPage) -> Unit
+) {
+    SettingItem(
+        title = stringResource(page.titleRes()),
+        summary = summary,
+        icon = rememberVectorPainter(page.icon()),
+        onClick = { onOpenPage(page) }
+    )
+}
+
+@Composable
+private fun NotionPage(
+    uiState: SettingsViewModel.UiState,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    SettingsSection(title = null) {
+        val account = uiState.account
+        if (account != null) {
+            TileItem(
+                title = stringResource(R.string.signed_in_to, account.workspaceName.ifBlank { "Notion" }),
+                leading = {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                },
+                trailing = {
+                    TextButton(onClick = onSignOut) { Text(stringResource(R.string.btn_sign_out)) }
+                }
+            )
+            SettingsBlock {
+                // Notion's own page is where the shared pages are chosen, so this signs in again.
+                OutlinedButton(onClick = onSignIn, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.btn_choose_pages))
+                }
+                Text(
+                    stringResource(R.string.choose_pages_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        }
-
-        item(key = "language") {
-            SettingsSection(title = stringResource(R.string.label_language)) {
-              SettingsBlock {
-                SearchableDropdown(
-                    options = languageOptions,
-                    selected = selectedLanguage,
-                    placeholder = stringResource(R.string.label_language),
-                    onSelect = { opt -> if (opt != null) onLocaleChange(opt.id) },
-                    searchable = false,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(stringResource(R.string.label_date_format), style = MaterialTheme.typography.labelLarge)
-                SearchableDropdown(
-                    options = dateFormatOptions,
-                    selected = selectedDateFormat,
-                    placeholder = stringResource(R.string.label_date_format),
-                    onSelect = { opt -> if (opt != null) onDateFormatChange(opt.id) },
-                    searchable = false,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(stringResource(R.string.label_time_format), style = MaterialTheme.typography.labelLarge)
-                SearchableDropdown(
-                    options = timeFormatOptions,
-                    selected = selectedTimeFormat,
-                    placeholder = stringResource(R.string.label_time_format),
-                    onSelect = { opt -> if (opt != null) onTimeFormatChange(opt.id) },
-                    searchable = false,
-                    modifier = Modifier.fillMaxWidth()
-                )
-              }
+        } else SettingsBlock {
+            Text(
+                stringResource(R.string.sign_in_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Button(onClick = onSignIn, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.btn_sign_in))
             }
-        }
-
-        item(key = "footer") {
-            SettingsFooter("${stringResource(R.string.app_name)} ${rememberAppVersion()}")
         }
     }
 }
 
 @Composable
-private fun WorkspaceListItem(
+private fun SyncPage(
+    uiState: SettingsViewModel.UiState,
+    onSyncEnabledChange: (Boolean) -> Unit,
+    onDeleteSyncedSettings: () -> Unit
+) {
+    Column {
+        // The page is about this one switch, so it is the page's stand-out element.
+        MainSwitch(
+            title = stringResource(R.string.label_sync_enabled),
+            checked = uiState.syncEnabled,
+            onCheckedChange = { if (uiState.account != null) onSyncEnabledChange(it) },
+            modifier = Modifier.padding(top = 12.dp)
+        )
+        SettingsSection(title = null) {
+            SettingsBlock {
+                Text(
+                    stringResource(R.string.sync_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (uiState.account != null && uiState.syncEnabled && uiState.syncError != null) {
+                    Text(
+                        uiState.syncError,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+            if (uiState.account != null) {
+                TileItem(
+                    title = stringResource(R.string.btn_delete_sync),
+                    leading = {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    },
+                    modifier = Modifier.clickable(role = Role.Button, onClick = onDeleteSyncedSettings)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspacesPage(
+    workspaces: List<Workspace>,
+    onMoveWorkspace: (from: Int, to: Int) -> Unit,
+    onEditWorkspace: (Workspace) -> Unit,
+    onAddWorkspace: () -> Unit
+) {
+    SettingsSection(title = null) {
+        if (workspaces.isEmpty()) {
+            SettingsBlock {
+                Text(
+                    stringResource(R.string.no_workspaces_yet),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            ReorderableColumn(
+                items = workspaces,
+                key = { it.id },
+                onMove = onMoveWorkspace
+            ) { workspace ->
+                // The rows are one child of the group, so they keep the gap between tiles themselves.
+                Tile(Modifier.padding(top = if (workspace == workspaces.first()) 0.dp else TileDefaults.Gap)) {
+                    WorkspaceRow(
+                        workspace = workspace,
+                        onEdit = { onEditWorkspace(workspace) },
+                        handle = { DragHandle(handleModifier) }
+                    )
+                }
+            }
+        }
+        SettingItem(
+            title = stringResource(R.string.btn_add_workspace),
+            summary = null,
+            icon = rememberVectorPainter(Icons.Rounded.Add),
+            onClick = onAddWorkspace
+        )
+    }
+}
+
+@Composable
+private fun LanguagePage(
+    uiState: SettingsViewModel.UiState,
+    onLocaleChange: (String) -> Unit,
+    onDateFormatChange: (String) -> Unit,
+    onTimeFormatChange: (String) -> Unit
+) {
+    val languages = listOf(
+        "system" to stringResource(R.string.language_system),
+        "en" to stringResource(R.string.language_en),
+        "nl" to stringResource(R.string.language_nl),
+        "fr" to stringResource(R.string.language_fr),
+        "de" to stringResource(R.string.language_de),
+        "es" to stringResource(R.string.language_es),
+        "it" to stringResource(R.string.language_it)
+    )
+    // A locale pulled in from the Windows app arrives as a full tag ("en-GB", "nl-BE"), so the
+    // option is matched on the language subtag; otherwise the row reads "System" while the
+    // app is actually rendering that language.
+    val localeLanguage = uiState.locale.lowercase().substringBefore('-').substringBefore('_')
+    val dateFormats = listOf("DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD")
+    val timeFormats = listOf("24h", "12h")
+
+    SettingsSection(title = null) {
+        ChoiceSetting(
+            title = stringResource(R.string.label_language),
+            options = languages.map { it.second },
+            selected = languages.indexOfFirst { it.first == localeLanguage }.coerceAtLeast(0),
+            onSelect = { onLocaleChange(languages[it].first) },
+            cancelLabel = stringResource(R.string.btn_cancel)
+        )
+        // Three date formats are too wide for connected buttons on a phone, so they open a list.
+        ChoiceSetting(
+            title = stringResource(R.string.label_date_format),
+            options = dateFormats,
+            selected = dateFormats.indexOf(uiState.dateFormat).coerceAtLeast(0),
+            onSelect = { onDateFormatChange(dateFormats[it]) },
+            cancelLabel = stringResource(R.string.btn_cancel)
+        )
+        SettingsBlock {
+            Text(stringResource(R.string.label_time_format), style = MaterialTheme.typography.titleMedium)
+            ChoiceButtons(
+                options = timeFormats,
+                selected = timeFormats.indexOf(uiState.timeFormat).coerceAtLeast(0),
+                onSelect = { onTimeFormatChange(timeFormats[it]) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceRow(
     workspace: Workspace,
     onEdit: () -> Unit,
     handle: @Composable () -> Unit
 ) {
-    // A list row (tap to edit), not a card per workspace.
-    ListItem(
-        headlineContent = { Text(workspace.name) },
-        supportingContent = if (workspace.roundingMinutes > 0) {
-            { Text(stringResource(R.string.workspace_rounding_summary, workspace.roundingMinutes)) }
+    TileRow(
+        title = workspace.name,
+        summary = if (workspace.roundingMinutes > 0) {
+            stringResource(R.string.workspace_rounding_summary, workspace.roundingMinutes)
         } else null,
-        trailingContent = {
+        trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onEdit) {
                     Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.modal_title_edit_workspace))
@@ -388,6 +505,6 @@ private fun WorkspaceListItem(
                 handle()
             }
         },
-        modifier = Modifier.clickable(onClick = onEdit)
+        modifier = Modifier.clickable(role = Role.Button, onClick = onEdit)
     )
 }

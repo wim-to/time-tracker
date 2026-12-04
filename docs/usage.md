@@ -1,6 +1,6 @@
 # Usage guide
 
-This guide assumes the app is installed ([installation.md](installation.md)). Steps are the same on Windows and Android unless noted. On Android, **Settings** is the gear icon at the top-right of the timer screen.
+This guide assumes the app is installed ([installation.md](installation.md)). Steps are the same on Windows and Android unless noted. On Android, **Settings** is the gear icon at the top-right of the timer screen. It opens a short list (**Notion**, **Sync**, **Workspaces**, **Notion entry actions**, **Appearance**, **Language**); tap a row to open that page. On Windows everything is on one Settings screen.
 
 ## 1. Prepare Notion
 
@@ -39,9 +39,9 @@ Until you are signed in and a workspace is set, the timer screen shows **Connect
 
 ### 2.1 Sign in
 
-**Settings** › **Sign in with Notion**. Your browser opens Notion's page: choose your workspace, tick the pages and databases the app may use (your Time Entries database, the projects database, and a page for settings sync), and click **Allow**. Back in the app you see **Signed in to <workspace>**.
+**Settings** › **Sign in with Notion** (Android: **Settings** › **Notion** › **Sign in with Notion**). Your browser opens Notion's page: choose your workspace, tick the pages and databases the app may use (your Time Entries database, the projects database, and a page for settings sync), and click **Allow**. Back in the app you see **Signed in to <workspace>**.
 
-To share more (or fewer) pages later: **Settings** › **Choose pages**. **Sign out** forgets the sign-in on this device.
+To share more (or fewer) pages later: **Settings** › **Choose pages** (Android: on the **Notion** page). **Sign out** forgets the sign-in on this device.
 
 ### 2.2 Add a workspace
 
@@ -143,7 +143,7 @@ On Windows, Settings opens as a list of cards: **Notion**, **Workspaces**, **Not
 | Theme | both | System, light or dark |
 | Dynamic colour | Android 12+ | Material You colours from the wallpaper |
 | Language | both | English, Dutch, French, German, Spanish, Italian, or system |
-| Date / time format | both | `DD/MM/YYYY`, `MM/DD/YYYY`, `YYYY-MM-DD`; 24h or 12h |
+| Date / time format | both | `DD/MM/YYYY`, `MM/DD/YYYY`, `YYYY-MM-DD`; 24h or 12h (Android: on the **Language** page) |
 | Keep window on top | Windows | Mini window stays above others |
 | Start with Windows | Windows | Starts hidden in the tray at login |
 | Show "Open in Notion" link / archive action | both | Extra actions on active and recent entries (archive moves the page to Notion's Trash) |
