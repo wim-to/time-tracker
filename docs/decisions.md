@@ -494,3 +494,13 @@ Wim liked the look of another app of his (grouped rounded tiles, bold titles) an
 - **No new library**, and only stable Material 3 components. Rejected: the experimental Material 3 Expressive list components, because the same look is possible with stable ones.
 - **The emulator flows** (`android/scripts/emulator-flows.sh`) follow the new pages and also check that a page stays open when the phone is turned.
 - The Windows app is unchanged. Details are in `docs/design.md`.
+
+## Android: another Notion account never gets the previous one's data (2026-12-04)
+
+Signing out kept the workspaces, presets, active timer and sync timestamps on the phone, and signing in did not look at who signed in. A different Notion account then saw the previous account's workspaces and running timer, its settings could be uploaded into the new account's synced settings (when that account had none, or older ones), and the Stop button of a notification left behind would write to the old entry with the new sign-in. The same happened with settings restored from Android's backup.
+
+- **The data has an owner.** The Notion workspace ID and user ID are stored next to it (`account_owner` in `notion_settings`, so it travels with the backup). The user ID comes from Notion's `GET /users/me` right after sign-in: one more call to `api.notion.com`, no new destination. The sign-in server's answer only has the workspace.
+- **Checked when a sign-in finishes, before it is stored** (`AccountSwitch`, called from `NotionSession.completeSignIn`): same account → keep everything; different account → remove the account's data, the notification, shortcuts and caches first.
+- **Signing out still removes nothing.** People sign in again to choose other pages or after an expired sign-in, and with sync off the workspaces exist only on the phone. Rejected: wiping on sign-out.
+- **In doubt, keep.** When Notion can't be asked for the user, only the workspace is compared. Rejected: failing the sign-in, or wiping, on a network hiccup.
+- **Not covered:** data left on a phone by an earlier account before this version can't be told apart and is taken as the current account's. The Windows app has the same gap and is unchanged here.

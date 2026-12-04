@@ -105,6 +105,91 @@ class NotionSessionTest {
         assertEquals(SessionEvent.SignedIn("Team"), events.await())
     }
 
+    private class FakeAccountData(var owner: AccountKey? = null) : AccountData {
+        var cleared = 0
+
+        /** Whether a sign-in was already stored when the data was removed. */
+        var signedInWhenCleared: Boolean? = null
+        var store: MemoryStore? = null
+
+        override suspend fun owner() = owner
+
+        override suspend fun setOwner(key: AccountKey) {
+            owner = key
+        }
+
+        override suspend fun clear() {
+            cleared += 1
+            signedInWhenCleared = store?.session != null
+            owner = null
+        }
+    }
+
+    private suspend fun signIn(session: NotionSession) {
+        session.beginSignIn("android")
+        session.completeSignIn(code = "c", state = "s", error = null)
+    }
+
+    @Test
+    fun `another account signing in removes the previous account's data before its sign-in is stored`() = runBlocking {
+        val store = MemoryStore()
+        val data = FakeAccountData(AccountKey("w1", "alice")).also { it.store = store }
+        val api = FakeApi(onExchange = { _, _, _ -> AuthResult.Success(TokenResult("ntn-bob", "nrt", "Team", "w1")) })
+        val asked = mutableListOf<String>()
+        val session = NotionSession(store, api, data) { token -> asked += token; "bob" }
+        val events = async(start = CoroutineStart.UNDISPATCHED) { session.events.first() }
+
+        signIn(session)
+
+        assertEquals(listOf("ntn-bob"), asked)
+        assertEquals(1, data.cleared)
+        assertEquals(false, data.signedInWhenCleared)
+        assertEquals(AccountKey("w1", "bob"), data.owner)
+        assertEquals(SessionEvent.SignedIn("Team", accountChanged = true), events.await())
+    }
+
+    @Test
+    fun `the same account signing in again after signing out keeps its data`() = runBlocking {
+        val store = MemoryStore()
+        val data = FakeAccountData()
+        val api = FakeApi(onExchange = { _, _, _ -> AuthResult.Success(TokenResult("ntn", "nrt", "Team", "w1")) })
+        val session = NotionSession(store, api, data) { "alice" }
+
+        signIn(session)
+        session.signOut()
+        assertEquals(AccountKey("w1", "alice"), data.owner)
+        val events = async(start = CoroutineStart.UNDISPATCHED) { session.events.first() }
+        signIn(session)
+
+        assertEquals(0, data.cleared)
+        assertEquals(SessionEvent.SignedIn("Team"), events.await())
+    }
+
+    @Test
+    fun `when Notion can't say who signed in, data of the same workspace is kept and another workspace's removed`() = runBlocking {
+        val failing: suspend (String) -> String? = { throw Exception("offline") }
+        val same = FakeAccountData(AccountKey("w1", "alice"))
+        signIn(NotionSession(MemoryStore(), FakeApi(onExchange = { _, _, _ -> AuthResult.Success(TokenResult("a", "r", "Team", "w1")) }), same, failing))
+        assertEquals(0, same.cleared)
+        assertEquals(AccountKey("w1", "alice"), same.owner)
+
+        val other = FakeAccountData(AccountKey("w1", "alice"))
+        signIn(NotionSession(MemoryStore(), FakeApi(onExchange = { _, _, _ -> AuthResult.Success(TokenResult("a", "r", "Other", "w2")) }), other, failing))
+        assertEquals(1, other.cleared)
+        assertEquals(AccountKey("w2", null), other.owner)
+    }
+
+    @Test
+    fun `a phone that was already signed in claims the data it has`() = runBlocking {
+        val data = FakeAccountData()
+        NotionSession(MemoryStore(signedIn), FakeApi(), data).claimAccountData()
+        assertEquals(AccountKey("w1", null), data.owner)
+
+        val signedOut = FakeAccountData()
+        NotionSession(MemoryStore(), FakeApi(), signedOut).claimAccountData()
+        assertNull(signedOut.owner)
+    }
+
     @Test
     fun `cancelling on Notion's page or an unexpected link does nothing`() = runBlocking {
         val store = MemoryStore()
