@@ -7,6 +7,7 @@ const Store = require('electron-store');
 const notion = require('./notionClient.cjs');
 const { createTokenStore } = require('./notionTokens.cjs');
 const { createNotionSession } = require('./notionAuth.cjs');
+const { createAccountData, PROTECTED_FIELDS: ACCOUNT_FIELDS } = require('./accountData.cjs');
 const { createSettingsSync, isSyncPayload } = require('./settingsSync.cjs');
 const { createTimerPush, timerChange } = require('./timerPush.cjs');
 const { APP_ORIGIN, APP_SCHEME, resolveBundlePath } = require('./bundlePath.cjs');
@@ -125,6 +126,10 @@ const store = new Store({
 // The Notion sign-in, encrypted at rest (see notionTokens.cjs). Only notionSession reads it;
 // the renderer is told whether it is signed in and to which workspace, never the token.
 const notionTokens = createTokenStore(store, safeStorage);
+// Whose the workspaces, running timer and sync times in the settings file are (accountData.cjs).
+const accountData = createAccountData(store);
+// True from a sign-in to another Notion account until the UI has been told.
+let accountSwitched = false;
 const notionSession = createNotionSession({
   tokens: notionTokens,
   // Only ever the sign-in server's own https address (notionAuth.cjs).
@@ -133,9 +138,42 @@ const notionSession = createNotionSession({
     const stored = store.get('locale');
     return !stored || stored === 'system' ? app.getLocale() : stored;
   },
+  // Before a new sign-in is used: is it the account the settings on this PC belong to? If not,
+  // those are set aside and this account gets its own (accountData.cjs). Asking Notion can fail;
+  // the sign-in then fails too, rather than going on with settings that may be someone else's.
+  beforeSignIn: async (session) => {
+    const key = await notion.accountKey(session.accessToken, session.workspaceId);
+    if (accountData.signedInAs(key) !== 'switched') return;
+    accountSwitched = true;
+    cachedWorkspaces = store.get('workspaces') || [];
+    if (tray) rebuildTrayMenu();
+  },
   // Signed in, signed out, or Notion no longer accepts the sign-in: the UI follows.
-  onChange: (reason) => mainWindow?.webContents.send('auth:changed', { account: notionSession.account(), reason }),
+  // accountChanged: the settings were replaced by another account's, the UI has to reload them.
+  onChange: (reason) => {
+    const accountChanged = reason === 'signedIn' && accountSwitched;
+    if (reason === 'signedIn') accountSwitched = false;
+    mainWindow?.webContents.send('auth:changed', { account: notionSession.account(), reason, accountChanged });
+  },
 });
+
+/** The settings as the UI may see them: no Notion sign-in, no other account's settings. */
+const settingsForRenderer = () => accountData.forRenderer(notionTokens.forRenderer(store.store));
+/** Settings fields the UI may not write. */
+const PROTECTED_SETTINGS = [...notionTokens.PROTECTED_FIELDS, ...ACCOUNT_FIELDS];
+
+/**
+ * An install from before accounts were recorded: notes whose the settings are while that
+ * sign-in still exists. Best effort (offline: next start, or at the next sign-in or sign-out).
+ */
+async function recordAccountOfSettings() {
+  if (accountData.owner() || !notionSession.token()) return;
+  try {
+    accountData.adopt(await notion.accountKey(notionSession, notionTokens.get()?.workspaceId));
+  } catch {
+    // Not known yet.
+  }
+}
 const settingsSync = createSettingsSync({ auth: notionSession });
 // Phones signed in to the same Notion user show the running timer (timerPush.cjs), only while sync is on.
 const timerPush = createTimerPush({ auth: notionSession, enabled: () => store.get('syncEnabled') !== false });
@@ -378,14 +416,15 @@ function applyPresetById(presetId) {
 // ---- IPC handlers ----
 
 // The renderer never sees the Notion sign-in, only whether there is one (auth:get).
-handle('store:get', () => notionTokens.forRenderer(store.store));
+handle('store:get', () => settingsForRenderer());
 
 handle('store:set', (_event, data) => {
   valid.plainObject(data, 'settings');
   const previousTimer = store.get('activeTimer');
   for (const [key, value] of Object.entries(data)) {
-    if (!valid.isWritableSettingsKey(key, notionTokens.PROTECTED_FIELDS)) {
-      // Only notionTokens may write the sign-in, also not through "field.inner" keys.
+    if (!valid.isWritableSettingsKey(key, PROTECTED_SETTINGS)) {
+      // Only notionTokens may write the sign-in and only accountData whose the settings are,
+      // also not through "field.inner" keys.
       continue;
     } else if (value === undefined) {
       // undefined means "remove this key", used by schema migrations
@@ -395,7 +434,7 @@ handle('store:set', (_event, data) => {
     }
   }
   if ('activeTimer' in data) timerPush.send(timerChange(previousTimer, store.get('activeTimer')));
-  return notionTokens.forRenderer(store.store);
+  return settingsForRenderer();
 });
 
 // "Sign in with Notion": opens the browser and resolves once the user is back (notionAuth.cjs).
@@ -409,7 +448,11 @@ handle('auth:signIn', async () => {
   }
 });
 handle('auth:cancelSignIn', () => notionSession.cancelSignIn());
-handle('auth:signOut', () => notionSession.signOut());
+handle('auth:signOut', async () => {
+  // Last chance to note whose the settings are: after this the sign-in is gone.
+  await recordAccountOfSettings();
+  notionSession.signOut();
+});
 
 handle('notion:searchDatabases', () =>
   notion.searchDatabases(notionSession)
@@ -571,6 +614,7 @@ if (!gotLock) {
     createWindow();
     createTray();
     startUpdates();
+    recordAccountOfSettings();
 
     nativeTheme.on('updated', () => {
       if (mainWindow && !useMica) mainWindow.setBackgroundColor(fallbackBackground());

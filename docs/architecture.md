@@ -128,6 +128,23 @@ Requests: [api.md](api.md#5-sign-in-server).
   token, the app is signed out and says *Your Notion sign-in has expired*. If the server or the
   network has trouble, the sign-in is kept and only that call fails.
 - **Choose pages** signs in again: Notion's consent page is where the shared pages are picked.
+- **One account's settings stay out of another's (Windows).** Workspaces, the running timer and
+  the sync times belong to the Notion account that made them: the Notion user in one Notion
+  workspace, the same pair the sync server files settings under. The settings file records it
+  (`dataAccount`, `electron/accountData.cjs`). Signing out keeps everything, so the same account
+  picks up where it left off. Before a new sign-in is saved, the app asks Notion whose it is
+  (`GET /v1/users/me`); if it is another account, the previous account's workspaces and sync
+  times are set aside in the settings file (`otherAccountsData`, by account), the running timer
+  is forgotten on this PC (Notion still has it), and the new account gets what was set aside
+  for it earlier, or starts empty. Its first sync then takes its own settings from the server
+  and uploads nothing of the previous account. The store drops everything it held of the
+  previous account at once (`switchedAccount` in `useStore.js`) and ignores answers to requests
+  that were still under way. Theme, language, formats and window options are the PC's and stay.
+  If Notion can't be asked, the sign-in fails and can be tried again. An install from before
+  this existed records the account at the first start with a sign-in.
+- **A request belongs to its sign-in (Windows).** A call that is still under way when the user
+  signs out or signs in again is never retried with the newer sign-in's token
+  (`notionAuth.cjs`): it ends as "not signed in".
 - **Upgrade.** An API key saved by an older version is deleted on start; the user signs in once.
   Workspaces and presets are kept.
 
@@ -204,6 +221,7 @@ Cloud Messaging (requests and message: [api.md](api.md#5-sign-in-server)).
 |---|---|---|
 | Notion sign-in (tokens, workspace name) | electron-store, encrypted with `safeStorage` (Windows DPAPI, tied to the Windows user) | EncryptedSharedPreferences (AES-256). Falls back to recreating it, then to plain prefs if the keystore fails. Never backed up. |
 | Workspaces, presets, active timer, preferences | electron-store `config.json` | DataStore `notion_settings` (JSON strings for structured values). Backed up. |
+| Which Notion account the workspaces belong to, and the workspaces of accounts used earlier on this PC | electron-store `dataAccount`, `otherAccountsData` (never sent anywhere, not readable or writable by the UI) | not kept |
 | Time entries | Notion | Notion |
 | Shared settings | Sync server (`worker/`), one copy per Notion user | same |
 | Push token for timer notifications | none | Firebase's own files; which token the server has in SharedPreferences `push_device`. Never backed up. On the server: the token per Notion user (`devices`). |

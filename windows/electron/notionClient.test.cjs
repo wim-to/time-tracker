@@ -1,6 +1,6 @@
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { notionFetch, setBaseUrl, NOT_SIGNED_IN, TIMEOUT_MESSAGE } = require('./notionClient.cjs');
+const { notionFetch, accountKey, setBaseUrl, NOT_SIGNED_IN, TIMEOUT_MESSAGE } = require('./notionClient.cjs');
 
 // Replaces global fetch with a queue of answers, and records the Authorization headers sent.
 let realFetch;
@@ -110,4 +110,15 @@ test('calls go to Notion itself whatever the environment says, unless a developm
     'http://localhost:4010/v1/users/me',
     'https://api.notion.com/v1/users/me',
   ]);
+});
+
+test('the account of a sign-in is its Notion workspace and user', async () => {
+  answer([200, { bot: { owner: { type: 'user', user: { id: 'user-1' } }, workspace_id: 'ws-1' } }]);
+  assert.equal(await accountKey('the-token'), 'ws-1:user-1');
+  assert.deepEqual(sent, ['Bearer the-token']);
+});
+
+test('a sign-in Notion says nothing about has no account', async () => {
+  answer([200, { bot: { owner: { type: 'workspace' } } }]);
+  await assert.rejects(accountKey('the-token', 'ws-1'), /which account/);
 });

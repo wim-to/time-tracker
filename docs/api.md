@@ -125,7 +125,7 @@ Defined in `windows/electron/preload.cjs`; handlers live in `windows/electron/ma
 | `notifySettingsChanged()` | `settings:changed` (rebuild tray menu) | send |
 | `onTrayStopTimer(cb)`, `onTrayApplyPreset(cb)`, `onAccentColorChanged(cb)` | `tray:stop-timer`, `tray:apply-preset`, `appearance:accent` | main → renderer |
 
-The main process adds the Notion token to every `notion:*` call. The renderer never receives it: `auth:get` only says whether it is signed in and to which workspace. On disk the sign-in is stored encrypted (`notionAuthEncrypted`); `store:get` leaves it out and `store:set` refuses to write it.
+The main process adds the Notion token to every `notion:*` call. The renderer never receives it: `auth:get` only says whether it is signed in and to which workspace. On disk the sign-in is stored encrypted (`notionAuthEncrypted`); `store:get` leaves it out and `store:set` refuses to write it. The same goes for `dataAccount` and `otherAccountsData` (whose the workspaces are, and the workspaces of other Notion accounts used on this PC; `electron/accountData.cjs`). `auth:changed` carries `accountChanged: true` when a sign-in was to another account, so the UI reloads the settings.
 
 Every channel is registered through `handle()` / `on()` in `main.cjs`, which reject or ignore messages that don't come from the app's own page (`app://bundle/…`, or the Vite dev server during `npm run dev`).
 
