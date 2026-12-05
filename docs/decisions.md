@@ -12,6 +12,9 @@ only. Android only: the Windows app keeps its own look.
 - The theme is `MaterialExpressiveTheme` with `MotionScheme.expressive()`.
 - Choices (`ChoiceButtons`: theme and the like) are the connected button group
   (`ui/theme/ConnectedChoice.kt`) instead of the segmented button.
+- The connected buttons that aren't chosen sit on `secondaryContainer` (owner's request, same day):
+  Material's default for them, `surfaceContainer`, is the settings tiles' own tone, so on a tile they
+  read as plain text.
 - Start and Stop use Expressive's `ButtonShapes` (the pressed morph the app animated by hand
   before); Stop is now a rounded square like its icon, so the two states differ in shape, not only
   colour. Busy, they show the Expressive loading indicator.
