@@ -1707,7 +1707,11 @@ private fun ManagePresetsDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onNewPreset, enabled = workspaces.isNotEmpty()) {
+            TextButton(
+                onClick = onNewPreset,
+                enabled = workspaces.isNotEmpty(),
+                contentPadding = ButtonDefaults.TextButtonWithIconContentPadding
+            ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.title_new_preset))

@@ -271,7 +271,7 @@ fun WorkspaceModal(
             }
 
             if (state.extraProps.size < 5) {
-                TextButton(onClick = onAddExtraProp) {
+                TextButton(onClick = onAddExtraProp, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text(stringResource(R.string.btn_add_extra_field))
@@ -327,7 +327,8 @@ fun WorkspaceModal(
                     onClick = { confirmRemove = true },
                     enabled = removeEnabled,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding
                 ) {
                     Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
