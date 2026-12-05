@@ -29,7 +29,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 /**
  * One choice out of two to four, as Material 3 Expressive's connected button group (2026-12-05,
  * owner's choice for all Android apps): separate buttons with a small gap, the chosen one a full
- * pill with a check. It replaces the older segmented button. Tapping the chosen one again keeps it:
+ * pill with a check, the others on a tonal fill so they read as buttons on a tile. It replaces the older segmented button. Tapping the chosen one again keeps it:
  * there is always one choice.
  *
  * [icon] gives an option its own icon; without one, the chosen option shows the check.
@@ -64,6 +64,7 @@ fun <T> ConnectedChoice(
                     (if (fill) Modifier.weight(1f) else Modifier)
                         .then(if (iconOnly) Modifier.semantics { contentDescription = text } else Modifier),
                 enabled = enabled,
+                colors = connectedChoiceColors(),
                 shapes = connectedShapes(index, options.size),
             ) {
                 val painter = icon?.invoke(option) ?: if (chosen && !iconOnly) rememberVectorPainter(Icons.Rounded.Check) else null
@@ -92,3 +93,15 @@ private fun connectedShapes(
         count - 1 -> ButtonGroupDefaults.connectedTrailingButtonShapes()
         else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
     }
+
+/**
+ * The unchosen buttons get the tonal secondary container. Material's default for them is
+ * surfaceContainer, the same tone as the settings tiles, so on a tile they looked like plain text.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun connectedChoiceColors() =
+    ToggleButtonDefaults.colors(
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    )
