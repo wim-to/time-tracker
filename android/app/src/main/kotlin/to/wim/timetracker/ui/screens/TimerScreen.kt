@@ -3,13 +3,9 @@ package to.wim.timetracker.ui.screens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.infiniteRepeatable
@@ -25,6 +21,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ButtonShapes
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -735,7 +734,8 @@ private fun RunningView(
                         enabled = !uiState.isStopping,
                         loading = uiState.isStopping,
                         containerColor = TimerColors.Stop,
-                        contentColor = TimerColors.OnAction
+                        contentColor = TimerColors.OnAction,
+                        square = true,
                     )
                 }
 
@@ -1390,9 +1390,11 @@ private object TimerColors {
 
 /**
  * The Start / Stop button, sized as a Material 3 Expressive medium button: 56dp high, a Title
- * Medium label, 24dp icon. Fully round, tightening to 12dp corners while pressed (the Expressive
- * shape morph); its colour follows the workspace, so switching workspaces animates it.
+ * Medium label, 24dp icon. Start fully round, Stop a rounded square, both tightening to 12dp corners
+ * while pressed (Expressive's ButtonShapes morph); its colour follows the workspace, so switching
+ * workspaces animates it.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TimerActionButton(
     label: String,
@@ -1402,23 +1404,18 @@ private fun TimerActionButton(
     loading: Boolean,
     containerColor: Color,
     contentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    square: Boolean = false,
 ) {
-    val animate = !rememberReducedMotion()
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val corner by animateDpAsState(
-        targetValue = if (pressed && animate) 12.dp else TimerActionButtonHeight / 2,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 800f),
-        label = "timer-button-corner"
-    )
     val container by animateColorAsState(containerColor, Motion.fadeSpec(), label = "timer-button-color")
+    // Material 3 Expressive's button shapes (2026-12-05): pressed, the corners morph smaller. Stop
+    // is a rounded square (like its icon), Start a full pill.
+    val rest = if (square) RoundedCornerShape(TimerActionButtonHeight / 4) else RoundedCornerShape(TimerActionButtonHeight / 2)
     Button(
         onClick = onClick,
+        shapes = ButtonShapes(shape = rest, pressedShape = RoundedCornerShape(12.dp)),
         enabled = enabled,
         modifier = modifier.height(TimerActionButtonHeight),
-        shape = RoundedCornerShape(corner),
-        interactionSource = interactionSource,
         // The button sits on the cookie's edge, so it never turns see-through: busy, it keeps
         // its colour (only the spinner shows it's working); unavailable, it takes a solid
         // grey instead of Material's translucent disabled fill.
@@ -1433,7 +1430,8 @@ private fun TimerActionButton(
         contentPadding = PaddingValues(horizontal = 24.dp)
     ) {
         if (loading) {
-            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp, color = contentColor)
+            // Material 3 Expressive's loading indicator: shapes morphing while it works.
+            LoadingIndicator(modifier = Modifier.size(32.dp), color = contentColor)
         } else {
             Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(8.dp))

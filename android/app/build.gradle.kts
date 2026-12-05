@@ -70,7 +70,10 @@ val keystoreProperties =
 
 android {
     namespace = appId
-    compileSdk = 37
+    // 37.2: Compose 1.13 (Material3 1.5.0, Material 3 Expressive) needs at least 37.1.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = appId

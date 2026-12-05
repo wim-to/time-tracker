@@ -8,10 +8,11 @@ This app's own design choices. They apply to this app only (see CLAUDE.md, "Deci
   idle it stands still at 00:00:00; running it turns slowly and springs in when the timer
   starts, over a slowly breathing glow. No progress ring:
   a running timer has no target. Start and Stop are Material 3 Expressive medium buttons
-  (56dp, Title Medium label, 24dp icon), round, tightening to 12dp corners while pressed. They
+  (56dp, Title Medium label, 24dp icon): Start fully round, Stop a rounded square (like its icon),
+  both tightening to 12dp corners while pressed (Expressive's `ButtonShapes` morph). They
   sit on the cookie's bottom edge, overlapping it by half their height, as a FAB anchored to a
   surface does: labelled, full size, and never over the time. Because they sit on the cookie
-  they are never see-through: busy, they keep their colour with a spinner; unavailable, they
+  they are never see-through: busy, they keep their colour with Expressive's loading indicator; unavailable, they
   take a solid grey.
 - The grouped look: settings rows sit on tiles in `surfaceContainer` on the lighter page
   (`surface`). Tiles that belong together form a group with 20dp outer corners, 4dp corners
