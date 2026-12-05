@@ -186,6 +186,13 @@
     <string name="confirm_delete_sync">Delete the copy on the server and stop syncing on this device?</string>
     <string name="toast_sync_deleted">Synced settings deleted. Sync is off on this device.</string>
 
+    <string name="state_on">On</string>
+    <string name="state_off">Off</string>
+    <string name="actions_shown">%1$d of %2$d shown</string>
+    <plurals name="workspaces_count">
+        <item quantity="one">%d workspace</item>
+        <item quantity="other">%d workspaces</item>
+    </plurals>
     <string name="language_system">System</string>
     <string name="language_en">English</string>
     <string name="language_nl">Nederlands</string>

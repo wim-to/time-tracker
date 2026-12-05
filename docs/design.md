@@ -22,8 +22,9 @@ This app's own design choices. They apply to this app only (see CLAUDE.md, "Deci
   A settings page has a large bold title that shrinks into the bar on scroll, and its Back
   arrow sits in a round container. Other top-bar icons are plain.
 - Settings is a short list of six rows in three untitled groups, each with an icon: Notion
-  (showing who is signed in) and Sync; Workspaces and Notion entry actions; Appearance and
-  Language. Each opens its own page; the app name and version close the list. Messages
+  (showing who is signed in) and Sync (On or Off); Workspaces (how many) and Notion entry
+  actions (how many of the two are shown); Appearance (the theme) and Language (the chosen
+  language). Each opens its own page; the app name and version close the list. Messages
   ("Signed in", "Workspace saved") show on whichever page is open.
 - On those pages: a switch shows a check when it is on. The Sync page is about one switch, so
   that switch is the page's one stand-out element (a pill in `primaryContainer`). Theme and

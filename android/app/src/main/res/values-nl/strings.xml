@@ -186,6 +186,13 @@
     <string name="confirm_delete_sync">De kopie op de server verwijderen en synchroniseren op dit toestel stoppen?</string>
     <string name="toast_sync_deleted">Gesynchroniseerde instellingen verwijderd. Synchroniseren staat uit op dit toestel.</string>
 
+    <string name="state_on">Aan</string>
+    <string name="state_off">Uit</string>
+    <string name="actions_shown">%1$d van %2$d getoond</string>
+    <plurals name="workspaces_count">
+        <item quantity="one">%d werkruimte</item>
+        <item quantity="other">%d werkruimtes</item>
+    </plurals>
     <string name="language_system">Systeem</string>
     <string name="language_en">English</string>
     <string name="language_nl">Nederlands</string>
