@@ -36,6 +36,7 @@ This app's own design choices. They apply to this app only (see CLAUDE.md, "Deci
   are too wide for buttons on a phone). Workspaces are tiles with a pen and a drag handle,
   and Add workspace is the last row of the group. Delete synced settings is a row with a red
   bin, and still asks first.
+- (Android) Where connected buttons get less than 112dp each (scaled with the text size: a three-way choice with large text), they use 8dp side padding and the chosen one shows only its fill, without the check, so a word never breaks in the middle ("Syst-em" before 2026-12-05).
 - Idle and running share one layout, top to bottom: preset chips; the workspace as the
   screen's title (Headline Small, its colour dot; idle, a button opening the workspace menu,
   each workspace with its dot); the cookie with Start or Stop; one card (`AppShapes.Group`)
