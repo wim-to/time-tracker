@@ -186,6 +186,14 @@
     <string name="confirm_delete_sync">¿Eliminar la copia del servidor y dejar de sincronizar en este dispositivo?</string>
     <string name="toast_sync_deleted">Ajustes sincronizados eliminados. La sincronización está desactivada en este dispositivo.</string>
 
+    <string name="state_on">Activado</string>
+    <string name="state_off">Desactivado</string>
+    <string name="actions_shown">%1$d de %2$d mostradas</string>
+    <plurals name="workspaces_count">
+        <item quantity="one">%d espacio de trabajo</item>
+        <item quantity="many">%d espacios de trabajo</item>
+        <item quantity="other">%d espacios de trabajo</item>
+    </plurals>
     <string name="language_system">Sistema</string>
     <string name="language_en">English</string>
     <string name="language_nl">Nederlands</string>

@@ -1,5 +1,17 @@
 # Technical decisions
 
+## 2026-12-05: Subtext under settings rows shows the state (Android)
+
+The owner approved one rule for the line under a settings row, from Android's settings guidelines
+(developer.android.com/design/ui/mobile/guides/patterns/settings and
+source.android.com/docs/core/settings/settings-guidelines: show the status, keep explanations
+brief, longer ones on a second screen). On the Settings list on Android, the rows that open a page
+now show that page's state: Sync **On** / **Off**, Workspaces the number of workspaces (none: no
+line), Notion entry actions **2 of 2 shown**, Appearance the theme (System, Light, Dark), Language
+the chosen language. Notion still shows who is signed in. The rule itself is in `CLAUDE.md`,
+"Subtext under settings rows". The logic is in `ui/SettingsSummary.kt`. The Windows app is not
+changed; its settings could follow the same rule if the owner wants.
+
 ## 2026-12-04: Stopping checks required fields everywhere on Android, and reads the start again
 
 Two audit proposals (TT-3, TT-4) the owner approved.

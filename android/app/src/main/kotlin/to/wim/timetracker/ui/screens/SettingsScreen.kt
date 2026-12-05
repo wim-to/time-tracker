@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -23,6 +24,7 @@ import to.wim.timetracker.data.models.ThemeMode
 import to.wim.timetracker.data.models.Workspace
 import androidx.activity.compose.BackHandler
 import to.wim.timetracker.ui.SettingsPage
+import to.wim.timetracker.ui.SettingsSummary
 import to.wim.timetracker.ui.components.WorkspaceModal
 import to.wim.timetracker.ui.theme.ChoiceButtons
 import to.wim.timetracker.ui.theme.ChoiceSetting
@@ -185,19 +187,54 @@ fun SettingsScreen(
                             },
                             onOpenPage = onOpenPage
                         )
-                        PageRow(SettingsPage.Sync, onOpenPage = onOpenPage)
+                        PageRow(
+                            page = SettingsPage.Sync,
+                            summary = stringResource(
+                                if (SettingsSummary.syncOn(uiState.account != null, uiState.syncEnabled)) R.string.state_on
+                                else R.string.state_off
+                            ),
+                            onOpenPage = onOpenPage
+                        )
                     }
                 }
                 item(key = "timer") {
                     SettingsSection(title = null) {
-                        PageRow(SettingsPage.Workspaces, onOpenPage = onOpenPage)
-                        PageRow(SettingsPage.NotionActions, onOpenPage = onOpenPage)
+                        PageRow(
+                            page = SettingsPage.Workspaces,
+                            summary = uiState.workspaces.size.takeIf { it > 0 }?.let {
+                                pluralStringResource(R.plurals.workspaces_count, it, it)
+                            },
+                            onOpenPage = onOpenPage
+                        )
+                        PageRow(
+                            page = SettingsPage.NotionActions,
+                            summary = stringResource(
+                                R.string.actions_shown,
+                                SettingsSummary.actionsShown(uiState.showNotionLink, uiState.showArchiveAction),
+                                SettingsSummary.ACTIONS_TOTAL
+                            ),
+                            onOpenPage = onOpenPage
+                        )
                     }
                 }
                 item(key = "app") {
                     SettingsSection(title = null) {
-                        PageRow(SettingsPage.Appearance, onOpenPage = onOpenPage)
-                        PageRow(SettingsPage.Language, onOpenPage = onOpenPage)
+                        PageRow(
+                            page = SettingsPage.Appearance,
+                            summary = stringResource(
+                                when (uiState.themeMode) {
+                                    ThemeMode.AUTO -> R.string.theme_auto
+                                    ThemeMode.LIGHT -> R.string.theme_light
+                                    ThemeMode.DARK -> R.string.theme_dark
+                                }
+                            ),
+                            onOpenPage = onOpenPage
+                        )
+                        PageRow(
+                            page = SettingsPage.Language,
+                            summary = stringResource(languageNameRes(SettingsSummary.languageCode(uiState.locale))),
+                            onOpenPage = onOpenPage
+                        )
                     }
                 }
                 item(key = "footer") {
@@ -275,6 +312,17 @@ fun SettingsScreen(
         }
     }
 }
+
+private fun languageNameRes(code: String): Int =
+    when (code) {
+        "en" -> R.string.language_en
+        "nl" -> R.string.language_nl
+        "fr" -> R.string.language_fr
+        "de" -> R.string.language_de
+        "es" -> R.string.language_es
+        "it" -> R.string.language_it
+        else -> R.string.language_system
+    }
 
 private fun SettingsPage.titleRes(): Int =
     when (this) {
@@ -443,19 +491,8 @@ private fun LanguagePage(
     onDateFormatChange: (String) -> Unit,
     onTimeFormatChange: (String) -> Unit
 ) {
-    val languages = listOf(
-        "system" to stringResource(R.string.language_system),
-        "en" to stringResource(R.string.language_en),
-        "nl" to stringResource(R.string.language_nl),
-        "fr" to stringResource(R.string.language_fr),
-        "de" to stringResource(R.string.language_de),
-        "es" to stringResource(R.string.language_es),
-        "it" to stringResource(R.string.language_it)
-    )
-    // A locale pulled in from the Windows app arrives as a full tag ("en-GB", "nl-BE"), so the
-    // option is matched on the language subtag; otherwise the row reads "System" while the
-    // app is actually rendering that language.
-    val localeLanguage = uiState.locale.lowercase().substringBefore('-').substringBefore('_')
+    val languages = SettingsSummary.languageCodes.map { it to stringResource(languageNameRes(it)) }
+    val localeLanguage = SettingsSummary.languageCode(uiState.locale)
     val dateFormats = listOf("DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD")
     val timeFormats = listOf("24h", "12h")
 

@@ -186,6 +186,13 @@
     <string name="confirm_delete_sync">Die Kopie auf dem Server löschen und die Synchronisierung auf diesem Gerät beenden?</string>
     <string name="toast_sync_deleted">Synchronisierte Einstellungen gelöscht. Die Synchronisierung ist auf diesem Gerät aus.</string>
 
+    <string name="state_on">An</string>
+    <string name="state_off">Aus</string>
+    <string name="actions_shown">%1$d von %2$d angezeigt</string>
+    <plurals name="workspaces_count">
+        <item quantity="one">%d Workspace</item>
+        <item quantity="other">%d Workspaces</item>
+    </plurals>
     <string name="language_system">System</string>
     <string name="language_en">English</string>
     <string name="language_nl">Nederlands</string>

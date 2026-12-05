@@ -1,6 +1,6 @@
 # Usage guide
 
-This guide assumes the app is installed ([installation.md](installation.md)). Steps are the same on Windows and Android unless noted. On Android, **Settings** is the gear icon at the top-right of the timer screen. It opens a short list (**Notion**, **Sync**, **Workspaces**, **Notion entry actions**, **Appearance**, **Language**); tap a row to open that page. On Windows everything is on one Settings screen.
+This guide assumes the app is installed ([installation.md](installation.md)). Steps are the same on Windows and Android unless noted. On Android, **Settings** is the gear icon at the top-right of the timer screen. It opens a short list (**Notion**, **Sync**, **Workspaces**, **Notion entry actions**, **Appearance**, **Language**); tap a row to open that page. Each row shows what is set now (for example **On**, **2 workspaces**, **Dark**, **English**). On Windows everything is on one Settings screen.
 
 ## 1. Prepare Notion
 
