@@ -28,7 +28,9 @@ This app's own design choices. They apply to this app only (see CLAUDE.md, "Deci
   language). Each opens its own page; the app name and version close the list. Messages
   ("Signed in", "Workspace saved") show on whichever page is open.
 - On those pages: a switch shows a check when it is on. The Sync page is about one switch, so
-  that switch is the page's one stand-out element (a pill in `primaryContainer`). Theme and
+  that switch is the page's one stand-out element (a pill in `primaryContainer`). What syncing
+  stores and where is footer text under the group, with the info icon above it
+  (`ui/theme/SettingsInfo.kt`, Android only); the app has no illustrations. Theme and
   time format are connected buttons (two or three short options); language and date format
   are rows that show the current value and open a list (seven languages; three date formats
   are too wide for buttons on a phone). Workspaces are tiles with a pen and a drag handle,

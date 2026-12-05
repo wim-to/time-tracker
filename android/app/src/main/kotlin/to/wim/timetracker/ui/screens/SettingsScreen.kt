@@ -38,6 +38,7 @@ import to.wim.timetracker.ui.theme.DragHandle
 import to.wim.timetracker.ui.theme.ReorderableColumn
 import to.wim.timetracker.ui.theme.AppearanceSettings
 import to.wim.timetracker.ui.theme.SettingsBlock
+import to.wim.timetracker.ui.theme.SettingsInfo
 import to.wim.timetracker.ui.theme.SettingsSection
 import to.wim.timetracker.ui.theme.SettingsFooter
 import to.wim.timetracker.ui.theme.SettingsScaffold
@@ -415,16 +416,12 @@ private fun SyncPage(
             onCheckedChange = { if (uiState.account != null) onSyncEnabledChange(it) },
             modifier = Modifier.padding(top = 12.dp)
         )
-        SettingsSection(title = null) {
-            SettingsBlock {
-                Text(
-                    stringResource(R.string.sync_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (uiState.account != null && uiState.syncEnabled && uiState.syncError != null) {
+        val syncError = uiState.syncError?.takeIf { uiState.account != null && uiState.syncEnabled }
+        if (uiState.account != null || syncError != null) SettingsSection(title = null) {
+            if (syncError != null) {
+                SettingsBlock {
                     Text(
-                        uiState.syncError,
+                        syncError,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -440,6 +437,7 @@ private fun SyncPage(
                 )
             }
         }
+        SettingsInfo(stringResource(R.string.sync_hint))
     }
 }
 
