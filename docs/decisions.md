@@ -1,5 +1,25 @@
 # Technical decisions
 
+## 2026-12-05: Material 3 Expressive on Android, experimental APIs included
+
+The owner's choice, for all of his Android apps: use the newest Material 3 Expressive components,
+experimental ones included. This replaces the kit's earlier rule of stable Compose Material 3 APIs
+only. Android only: the Windows app keeps its own look.
+
+- Compose BOM 2026.09.00 → 2026.12.00 (Material3 1.4.0 → 1.5.0, the first stable release with the
+  Expressive components, behind `@ExperimentalMaterial3ExpressiveApi`), and compileSdk 37 → 37.2,
+  which the new Compose needs (targetSdk and minSdk stay).
+- The theme is `MaterialExpressiveTheme` with `MotionScheme.expressive()`.
+- Choices (`ChoiceButtons`: theme and the like) are the connected button group
+  (`ui/theme/ConnectedChoice.kt`) instead of the segmented button.
+- Start and Stop use Expressive's `ButtonShapes` (the pressed morph the app animated by hand
+  before); Stop is now a rounded square like its icon, so the two states differ in shape, not only
+  colour. Busy, they show the Expressive loading indicator.
+- `ExposedDropdownMenu` moved from the box's scope to an extension in 1.5.0 (covered by the
+  existing wildcard import).
+- Risk accepted: experimental APIs may change name in a later Compose update; CI catches that at the
+  update.
+
 ## 2026-12-05: Subtext under settings rows shows the state (Android)
 
 The owner approved one rule for the line under a settings row, from Android's settings guidelines
