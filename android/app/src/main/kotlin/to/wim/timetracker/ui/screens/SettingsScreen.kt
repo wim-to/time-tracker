@@ -380,14 +380,15 @@ private fun NotionPage(
             )
             SettingsBlock {
                 // Notion's own page is where the shared pages are chosen, so this signs in again.
-                OutlinedButton(onClick = onSignIn, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.btn_choose_pages))
-                }
+                // The hint above its button, like the sign-in hint when signed out.
                 Text(
                     stringResource(R.string.choose_pages_hint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                OutlinedButton(onClick = onSignIn, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.btn_choose_pages))
+                }
             }
         } else SettingsBlock {
             Text(
