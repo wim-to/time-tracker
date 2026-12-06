@@ -24,7 +24,7 @@ test('the Dev build is a separate app that never replaces the real one', () => {
 });
 
 test('the real app updates from the GitHub releases, the Dev build never', () => {
-  assert.deepEqual(pkg.build.publish, [{ provider: 'github', owner: 'wimvdon', repo: 'time-tracker' }]);
+  assert.deepEqual(pkg.build.publish, [{ provider: 'github', owner: 'wim-to', repo: 'time-tracker' }]);
   // No spaces: GitHub renames assets with spaces, and latest.yml would point to a missing file.
   assert.equal(pkg.build.nsis.artifactName, 'TimeTracker-Setup-${version}.${ext}');
   assert.equal(dev.publish, null);

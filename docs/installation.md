@@ -12,7 +12,7 @@ No environment variables, database or backend are needed.
 
 ## Option A: install a release
 
-1. Open the [latest release](https://github.com/wimvdon/time-tracker-for-notion/releases/latest).
+1. Open the [latest release](https://github.com/wim-to/time-tracker/releases/latest).
 2. **Windows:** download the `.exe` and run it. It's a one-click per-user NSIS installer. SmartScreen warns because the installer isn't code-signed; choose **More info › Run anyway**. After that the app updates itself: when a new release is downloaded it shows **Version x is ready to install** with **Restart**, and otherwise installs it the next time the app quits. Versions up to 1.10.7 can't update themselves yet: install the next release by hand once.
 3. **Android:** download the `.apk` on the phone and open it from the **Files** app. Allow installing from that source when asked.
 4. Continue with [usage.md](usage.md).
@@ -24,7 +24,7 @@ An APK built locally is signed with a debug key. Android refuses to install a re
 ### 1. Clone the repo
 
 ```bash
-git clone https://github.com/wimvdon/time-tracker-for-notion.git
+git clone https://github.com/wim-to/time-tracker.git
 cd time-tracker-for-notion
 ```
 
