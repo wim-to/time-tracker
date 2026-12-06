@@ -154,7 +154,7 @@ English, Dutch, German, French, Spanish and Italian).
 
 ## Decisions stay in this repository
 A choice made for this app (a look, a component, a rule) applies to this app only.
-- Never copy it into the template (`wimvdon/android-app`) or another app's repository, and
+- Never copy it into the template (`wim-to/android-app`) or another app's repository, and
   never write it down as a rule for "all apps" or "every app", unless the owner asks for exactly
   that in their own words.
 - When a change looks useful for other apps, say so in the pull request description and let the

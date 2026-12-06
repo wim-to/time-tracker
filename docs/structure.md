@@ -1,7 +1,7 @@
 # Project structure
 
 ```
-time-tracker-for-notion/
+time-tracker/
 ├── .editorconfig                     Editor rules (LF, 4 spaces; Kotlin 140 columns)
 ├── .gitattributes                    LF everywhere; *.bat, *.ps1 → CRLF; binaries
 ├── .github/

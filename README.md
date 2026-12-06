@@ -26,7 +26,7 @@ Press **Start** when you begin working and **Stop** when you're done. Time Track
 
 ## Quick start
 
-1. Download the installer (`.exe`) and/or the Android APK from the [latest release](https://github.com/wimvdon/time-tracker-for-notion/releases/latest).
+1. Download the installer (`.exe`) and/or the Android APK from the [latest release](https://github.com/wim-to/time-tracker/releases/latest).
 2. Create a Notion connection, copy its token, and connect it to the page that holds your Time Entries database.
 3. In the app: **Settings** › paste the key › **Test connection & save** › **+ Add workspace**, then press **Start**.
 
@@ -35,7 +35,7 @@ Full walkthrough: [docs/usage.md](docs/usage.md).
 To run the desktop app from source:
 
 ```bash
-git clone https://github.com/wimvdon/time-tracker-for-notion.git
+git clone https://github.com/wim-to/time-tracker.git
 cd time-tracker-for-notion/windows
 npm install
 npm run dev
@@ -62,7 +62,7 @@ Shared:
 
 ## Quick installation
 
-- **Use it:** download from [Releases](https://github.com/wimvdon/time-tracker-for-notion/releases) and install.
+- **Use it:** download from [Releases](https://github.com/wim-to/time-tracker/releases) and install.
 - **Develop on Windows:** Node.js 24 (`windows/.nvmrc`), then `cd windows && npm ci && npm run dev`.
 - **Develop on Android:** open `android/` in Android Studio and run.
 

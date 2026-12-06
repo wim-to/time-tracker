@@ -1,4 +1,4 @@
-// Automatic updates for the installed app (electron-updater, GitHub Releases of wimvdon/time-tracker).
+// Automatic updates for the installed app (electron-updater, GitHub Releases of wim-to/time-tracker).
 // The app checks at start and every few hours, downloads a new version in the background and
 // tells the page when it is ready; it is installed on "Restart" or when Time Tracker quits.
 // Plain module without Electron imports, so it runs under node --test.

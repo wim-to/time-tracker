@@ -1,5 +1,14 @@
 # Technical decisions
 
+## 2026-12-06: Updates come from the repository's new address
+
+The repository moved to `wim-to/time-tracker` (it was `wimvdon/time-tracker`). The Windows app's
+update source (`build.publish` in `windows/package.json`) and the links in the docs now use the
+new address. Copies installed before this change still ask the old address: GitHub forwards it to
+the new one and electron-updater follows the forwarding, so they keep updating, and from the next
+release on they read the new address directly. The forwarding stops if a repository named
+`time-tracker` is ever created under `wimvdon` again, so that name must not be reused.
+
 ## 2026-12-05: Material 3 Expressive on Android, experimental APIs included
 
 The owner's choice, for all of his Android apps: use the newest Material 3 Expressive components,
@@ -142,7 +151,7 @@ every app).
 The owner asked that every Windows app update itself the way Planner does. The installed Windows
 app now uses **electron-updater** (part of electron-builder, which the app already uses; widely
 used and maintained), the same module and settings as Planner (`electron/updater.cjs`). It reads
-the public releases of `wimvdon/time-tracker` on github.com and downloads the installer from
+the public releases of `wim-to/time-tracker` on github.com and downloads the installer from
 GitHub's release storage. It checks 30 seconds after start and every 6 hours, downloads in the
 background, shows "Version x is ready to install" with **Restart**, and otherwise installs when
 the app quits. The Dev build and `npm run dev` never check. The release now attaches `latest.yml`

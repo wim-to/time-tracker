@@ -80,7 +80,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "wimvdon",
+        "owner": "wim-to",
         "repo": "time-tracker"
       }
     ]
