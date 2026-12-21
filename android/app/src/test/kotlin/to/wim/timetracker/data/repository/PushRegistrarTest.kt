@@ -12,6 +12,7 @@ class PushRegistrarTest {
         var pushToken: String? = "push-1"
         var deleted = 0
         var failRegister = false
+        var offline = false
         val calls = mutableListOf<String>()
         var stored: String? = null
 
@@ -21,6 +22,7 @@ class PushRegistrarTest {
             tokens = object : PushTokens {
                 override suspend fun token() = pushToken
                 override suspend fun delete() {
+                    if (offline) throw Exception("offline")
                     deleted += 1
                     pushToken = null
                 }
@@ -31,6 +33,7 @@ class PushRegistrarTest {
                     calls += "register $pushToken"
                 }
                 override suspend fun unregister(pushToken: String, notionToken: String) {
+                    if (offline) throw Exception("offline")
                     calls += "unregister $pushToken with $notionToken"
                 }
             },
@@ -102,6 +105,25 @@ class PushRegistrarTest {
         f.registrar.accountChanged().also { f.pushToken = "push-2" }
         assertEquals(1, f.deleted)
         assertEquals(listOf("register push-1"), f.calls)
+        f.registrar.update()
+        assertEquals(listOf("register push-1", "register push-2"), f.calls)
+        assertEquals("push-2", f.stored)
+    }
+
+    @Test
+    fun `an address that could not be removed offline is dropped before the next account registers`() = runBlocking {
+        val f = Fake()
+        f.registrar.update()
+        f.offline = true
+        f.registrar.signedOut("old-notion")
+        // The next account signs in, still offline: the old address must not become theirs.
+        assertEquals(true, runCatching { f.registrar.update() }.isFailure)
+        assertEquals(listOf("register push-1"), f.calls)
+
+        f.offline = false
+        f.registrar.update()
+        assertEquals(1, f.deleted)
+        f.pushToken = "push-2"
         f.registrar.update()
         assertEquals(listOf("register push-1", "register push-2"), f.calls)
         assertEquals("push-2", f.stored)

@@ -166,17 +166,57 @@ class NotionSessionTest {
     }
 
     @Test
-    fun `when Notion can't say who signed in, data of the same workspace is kept and another workspace's removed`() = runBlocking {
+    fun `when Notion can't say who signed in, the data may be a colleague's and the sign-in fails`() = runBlocking {
         val failing: suspend (String) -> String? = { throw Exception("offline") }
         val same = FakeAccountData(AccountKey("w1", "alice"))
-        signIn(NotionSession(MemoryStore(), FakeApi(onExchange = { _, _, _ -> AuthResult.Success(TokenResult("a", "r", "Team", "w1")) }), same, failing))
+        val store = MemoryStore()
+        val session = NotionSession(store, FakeApi(onExchange = { _, _, _ -> AuthResult.Success(TokenResult("a", "r", "Team", "w1")) }), same, userIdOf = failing)
+        val events = async(start = CoroutineStart.UNDISPATCHED) { session.events.first() }
+        signIn(session)
+        assertEquals(SessionEvent.SignInFailed("account_unknown"), events.await())
         assertEquals(0, same.cleared)
         assertEquals(AccountKey("w1", "alice"), same.owner)
+        assertNull(store.session)
 
+        // Another workspace is another account for certain.
         val other = FakeAccountData(AccountKey("w1", "alice"))
-        signIn(NotionSession(MemoryStore(), FakeApi(onExchange = { _, _, _ -> AuthResult.Success(TokenResult("a", "r", "Other", "w2")) }), other, failing))
+        signIn(NotionSession(MemoryStore(), FakeApi(onExchange = { _, _, _ -> AuthResult.Success(TokenResult("a", "r", "Other", "w2")) }), other, userIdOf = failing))
         assertEquals(1, other.cleared)
         assertEquals(AccountKey("w2", null), other.owner)
+    }
+
+    @Test
+    fun `a renewal that answers after signing out does not sign in again`() = runBlocking {
+        for (answer in listOf(AuthResult.Success(TokenResult("new", "nrt_new", null, null)), AuthResult.Refused("invalid_grant"))) {
+            val gate = CompletableDeferred<Unit>()
+            val store = MemoryStore(signedIn)
+            val session = NotionSession(store, FakeApi(onRefresh = { gate.await(); answer }))
+            val refreshed = async(start = CoroutineStart.UNDISPATCHED) { session.refresh("old") }
+            session.signOut()
+            gate.complete(Unit)
+            assertNull(refreshed.await())
+            assertNull(store.session)
+            assertNull(session.account.value)
+        }
+    }
+
+    @Test
+    fun `a renewal that answers after another account signed in leaves that sign-in alone`() = runBlocking {
+        for (answer in listOf(AuthResult.Success(TokenResult("new", "nrt_new", null, null)), AuthResult.Refused("invalid_grant"))) {
+            val gate = CompletableDeferred<Unit>()
+            val store = MemoryStore(signedIn)
+            val api = FakeApi(
+                onExchange = { _, _, _ -> AuthResult.Success(TokenResult("bob", "nrt_bob", "Other", "w2")) },
+                onRefresh = { gate.await(); answer },
+            )
+            val session = NotionSession(store, api)
+            val refreshed = async(start = CoroutineStart.UNDISPATCHED) { session.refresh("old") }
+            val switched = async(start = CoroutineStart.UNDISPATCHED) { signIn(session) }
+            gate.complete(Unit)
+            switched.await()
+            refreshed.await()
+            assertEquals(StoredSession("bob", "nrt_bob", "Other", "w2"), store.session)
+        }
     }
 
     @Test
@@ -194,7 +234,7 @@ class NotionSessionTest {
     fun `an owner recorded without its user learns the user, so a colleague in the same workspace is someone else`() = runBlocking {
         val alice: suspend (String) -> String? = { "alice" }
         val data = FakeAccountData(AccountKey("w1", null))
-        NotionSession(MemoryStore(signedIn), FakeApi(), data, alice).claimAccountData()
+        NotionSession(MemoryStore(signedIn), FakeApi(), data, userIdOf = alice).claimAccountData()
         assertEquals(AccountKey("w1", "alice"), data.owner)
         assertEquals(false, data.owner!!.sameAccountAs(AccountKey("w1", "bob")))
 

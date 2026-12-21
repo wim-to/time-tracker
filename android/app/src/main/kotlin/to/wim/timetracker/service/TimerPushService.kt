@@ -16,6 +16,7 @@ import to.wim.timetracker.data.repository.RegisteredPushToken
 import to.wim.timetracker.data.repository.RemoteTimer
 import to.wim.timetracker.data.repository.RemoteTimerAction
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Push messages from the sign-in server (worker/src/push.js): a timer started, changed or stopped
@@ -28,7 +29,7 @@ class TimerPushService : FirebaseMessagingService() {
         // Runs on Firebase's own background thread, which waits for this to return.
         runBlocking {
             withTimeoutOrNull(8_000) {
-                if (!app.settingsRepository.isSyncEnabled()) return@withTimeoutOrNull
+                if (!app.notionSession.isSignedIn() || !app.settingsRepository.isSyncEnabled()) return@withTimeoutOrNull
                 val local = app.settingsRepository.getActiveTimer()
                 val action = RemoteTimer.decide(local, event, app.settingsRepository.getWorkspaces())
                 when (action) {
@@ -86,7 +87,12 @@ class FirebasePushTokens : PushTokens {
     override suspend fun delete() {
         val messaging = FirebaseMessaging.getInstance()
         messaging.isAutoInitEnabled = false
-        suspendCancellableCoroutine { cont -> messaging.deleteToken().addOnCompleteListener { cont.resume(Unit) } }
+        suspendCancellableCoroutine { cont ->
+            messaging.deleteToken().addOnCompleteListener { task ->
+                if (task.isSuccessful) cont.resume(Unit)
+                else cont.resumeWithException(task.exception ?: Exception("Push address not deleted"))
+            }
+        }
     }
 }
 

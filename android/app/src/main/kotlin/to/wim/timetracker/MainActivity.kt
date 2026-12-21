@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
         )[SettingsViewModel::class.java]
 
         requestNotificationPermissionIfNeeded()
-        handlePresetShortcut(intent)
+        if (savedInstanceState == null) handlePresetShortcut(intent)
         if (savedInstanceState == null) handleSignInLink(intent)
         if (savedInstanceState == null) handleStopFromNotification(intent)
 
@@ -113,7 +113,7 @@ class MainActivity : ComponentActivity() {
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         // Handled once: a rotation or language change must not ask again.
         intent.action = Intent.ACTION_MAIN
-        timerViewModel.stopFromNotification()
+        intent.getStringExtra(TimerForegroundService.EXTRA_PAGE_ID)?.let { timerViewModel.stopFromNotification(it) }
     }
 
     /**
@@ -152,6 +152,10 @@ class MainActivity : ComponentActivity() {
     private fun handlePresetShortcut(intent: Intent?) {
         val workspaceId = intent?.getStringExtra(ShortcutHelper.EXTRA_WORKSPACE_ID) ?: return
         val presetId = intent.getStringExtra(ShortcutHelper.EXTRA_PRESET_ID) ?: return
+        // Reopened from the recent apps list: Android hands the old request over again, and
+        // following it would start another timer.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        intent.removeExtra(ShortcutHelper.EXTRA_PRESET_ID)
         timerViewModel.applyPresetById(workspaceId, presetId)
     }
 
@@ -263,7 +267,6 @@ private fun AppNavigation(
             TimerScreen(
                 uiState = timerState,
                 onWorkspaceSelect = timerViewModel::selectWorkspace,
-                onProjectSelect = timerViewModel::setSelectedProject,
                 onDescriptionChange = timerViewModel::setDescription,
                 onExtraValueChange = timerViewModel::setExtraValue,
                 onStart = { timerViewModel.startTimer(it) },
@@ -271,13 +274,10 @@ private fun AppNavigation(
                 onUpdateStartTime = timerViewModel::updateStartTime,
                 onNavigateToSettings = { navController.navigate(SettingsPage.SETTINGS_ROUTE) },
                 onClearError = timerViewModel::clearError,
-                onRetryStop = { timerViewModel.stopTimer() },
                 onLoadRunningTimer = timerViewModel::loadRunningTimer,
                 onStopOtherRunningTimer = timerViewModel::stopOtherRunningTimer,
                 onPlusButtonClicked = timerViewModel::onPlusButtonClicked,
                 onRefreshAll = timerViewModel::refreshAll,
-                onOpenEditTimer = timerViewModel::openEditTimer,
-                onCloseEditTimer = timerViewModel::closeEditTimer,
                 onQuickSaveDescription = timerViewModel::quickSaveDescription,
                 onUpdateTimerDetails = timerViewModel::updateTimerDetails,
                 onConfirmDelete = { pageId, title, isRunning -> timerViewModel.confirmDelete(pageId, title, isRunning) },

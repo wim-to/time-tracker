@@ -27,6 +27,7 @@
     <string name="toast_signed_in">Angemeldet bei %1$s.</string>
     <string name="toast_signed_out">Von Notion abgemeldet.</string>
     <string name="toast_sign_in_failed">Anmeldung fehlgeschlagen</string>
+    <string name="toast_sign_in_account_unknown">Notion hat nicht mitgeteilt, welches Konto das ist, daher bist du nicht angemeldet. Versuche es erneut.</string>
     <string name="toast_sign_in_expired">Deine Notion-Anmeldung ist abgelaufen. Melde dich in den Einstellungen erneut an.</string>
     <string name="label_workspaces">Workspaces</string>
     <string name="no_workspaces_yet">Noch keine Workspaces.</string>
@@ -125,8 +126,6 @@
 
     <!-- Edit running timer -->
     <string name="hint_timer_title">Timer-Titel…</string>
-    <string name="title_edit_timer">Timer bearbeiten</string>
-    <string name="btn_save_changes">Speichern</string>
 
     <!-- Notification -->
     <string name="notification_channel_name">Timer</string>
@@ -150,6 +149,7 @@
     <string name="deleted_page_confirm">Schließen</string>
     <string name="toast_update_error">Timer konnte nicht aktualisiert werden</string>
     <string name="toast_start_in_future">Die Startzeit darf nicht in der Zukunft liegen.</string>
+    <string name="toast_end_before_start">Die Endzeit muss nach der Startzeit liegen.</string>
 
     <!-- Additional New Strings -->
     <string name="warn_already_running_title">Timer läuft bereits</string>

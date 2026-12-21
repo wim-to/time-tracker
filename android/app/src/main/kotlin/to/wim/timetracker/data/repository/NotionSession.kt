@@ -58,6 +58,8 @@ class NotionSession(
     private val api: AuthApi,
     /** What on this phone belongs to an account; cleared when a different account signs in. */
     private val accountData: AccountData? = null,
+    /** Runs the switch to another account while no settings sync is under way. */
+    private val whileNotSyncing: suspend (suspend () -> Boolean) -> Boolean = { it() },
     /** The Notion user id behind an access token, or null when Notion can't be asked. */
     private val userIdOf: suspend (accessToken: String) -> String? = { null },
 ) : NotionAuth {
@@ -105,11 +107,17 @@ class NotionSession(
         when (val result = api.exchange(code!!, state!!, verifier!!)) {
             is AuthResult.Success -> {
                 // Before the sign-in is stored, so nothing can sync or show the old data with it.
-                val accountChanged = accountData?.let { data ->
-                    val userId = runCatching { userIdOf(result.tokens.accessToken) }.getOrNull()
-                    AccountSwitch.onSignIn(data, AccountKey.of(result.tokens.workspaceId, userId))
-                } ?: false
-                save(result.tokens, previous = null)
+                val userId = accountData?.let { runCatching { userIdOf(result.tokens.accessToken) }.getOrNull() }
+                val signedIn = AccountKey.of(result.tokens.workspaceId, userId)
+                if (accountData?.owner()?.mayBelongToSomeoneElse(signedIn) == true) {
+                    _events.emit(SessionEvent.SignInFailed("account_unknown"))
+                    return
+                }
+                val accountChanged = whileNotSyncing {
+                    val changed = accountData?.let { AccountSwitch.onSignIn(it, signedIn) } ?: false
+                    save(result.tokens, previous = null)
+                    changed
+                }
                 _events.emit(SessionEvent.SignedIn(_account.value?.workspaceName.orEmpty(), accountChanged))
             }
             is AuthResult.Refused -> _events.emit(SessionEvent.SignInFailed(result.error))
@@ -155,7 +163,11 @@ class NotionSession(
             expire()
             return@withLock null
         }
-        when (val result = api.refresh(refreshToken)) {
+        val result = api.refresh(refreshToken)
+        // Signed out, or someone else signed in, while Notion was asked: the answer belongs to a
+        // sign-in that is gone and must not bring it back, or end the one that is there now.
+        if (store.loadSession() != current) return@withLock null
+        when (result) {
             is AuthResult.Success -> {
                 save(result.tokens, previous = current)
                 result.tokens.accessToken

@@ -108,6 +108,7 @@ fun SettingsScreen(
                 msg == "signed_out" -> resources.getString(R.string.toast_signed_out)
                 msg == "sync_deleted" -> resources.getString(R.string.toast_sync_deleted)
                 msg == "sign_in_expired" -> resources.getString(R.string.toast_sign_in_expired)
+                msg == "sign_in_failed:account_unknown" -> resources.getString(R.string.toast_sign_in_account_unknown)
                 msg.startsWith("sign_in_failed:") ->
                     resources.getString(R.string.toast_sign_in_failed) + ": " + msg.substringAfter(":")
                 msg.startsWith("workspace_added:") -> resources.getString(R.string.toast_workspace_added, msg.substringAfter(":"))

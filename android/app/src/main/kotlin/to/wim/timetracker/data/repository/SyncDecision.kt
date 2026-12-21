@@ -1,29 +1,76 @@
 package to.wim.timetracker.data.repository
 
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
 /**
  * What a settings sync should do, given this device's state and the copy on the sync server
- * (null when there is none yet). Same rule as the Windows app (`src/lib/syncDecision.js`).
+ * (null when there is none yet). Same rules as the Windows app (`windows/src/lib/syncDecision.js`).
  */
 enum class SyncDecision {
-    /** The server has newer settings; take them. */
+    /** The server has other settings and nothing was changed here; take them. */
     Pull,
 
-    /** This device has edits the server doesn't have, or the server is empty and this device has something to share. */
+    /**
+     * This device has changes, made on the copy the server still has; or the server is empty and
+     * this device has something to share.
+     */
     Push,
 
-    /** Nothing to do. A new install with no settings never pushes, so it can't wipe another device's settings. */
+    /** Both sides changed since they were last in step ([SyncMerge]). */
+    Merge,
+
+    /** Nothing to do. */
     None,
     ;
 
     companion object {
+        /**
+         * A device that never synced and has no workspaces always takes the server's settings, also
+         * when its theme or language was already changed: pushing its empty list would wipe the
+         * other devices.
+         */
         fun of(settingsUpdatedAt: String?, lastSyncedUpdatedAt: String?, hasSettings: Boolean, remoteUpdatedAt: String?): SyncDecision {
-            val localAt = settingsUpdatedAt.orEmpty()
-            return when {
-                remoteUpdatedAt != null && remoteUpdatedAt > localAt -> Pull
-                remoteUpdatedAt == null -> if (localAt.isNotEmpty() || hasSettings) Push else None
-                localAt.isNotEmpty() && localAt != lastSyncedUpdatedAt -> Push
-                else -> None
-            }
+            val localAt = settingsUpdatedAt?.takeIf { it.isNotEmpty() }
+            val syncedAt = lastSyncedUpdatedAt?.takeIf { it.isNotEmpty() }
+            if (remoteUpdatedAt == null) return if (localAt != null || hasSettings) Push else None
+            if (syncedAt == null && !hasSettings) return Pull
+            val changedHere = if (localAt != null) localAt != syncedAt else hasSettings
+            if (!changedHere) return if (remoteUpdatedAt == localAt) None else Pull
+            return if (remoteUpdatedAt == syncedAt) Push else Merge
         }
+    }
+}
+
+/** How a change to the settings is dated. Same as `nextStamp` and `isFarAhead` on Windows. */
+object SyncStamp {
+    /** The server refuses dates further ahead than this (worker/src/sync.js, CLOCK_SKEW_MS). */
+    private const val CLOCK_SKEW_MS = 10 * 60 * 1000L
+
+    /**
+     * The exact shape the Windows app writes (`toISOString()`: UTC, always three fraction digits).
+     * The apps and the server compare these as text, and `Instant.toString()` varies its precision.
+     */
+    private val FORMAT: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
+
+    private fun millis(stamp: String?): Long? =
+        stamp?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+
+    /** True when the server would refuse [stamp] as being in the future. */
+    fun isFarAhead(stamp: String, nowMs: Long): Boolean = (millis(stamp) ?: 0L) > nowMs + CLOCK_SKEW_MS
+
+    /**
+     * The date for a change: now, but always later than the dates it follows ([known]), so a phone
+     * with a slow clock doesn't make its change look older than what it was made on.
+     */
+    fun next(nowMs: Long, vararg known: String?): String {
+        var at = nowMs
+        for (stamp in known) {
+            val time = millis(stamp) ?: continue
+            if (time >= at && !isFarAhead(stamp!!, nowMs)) at = time + 1
+        }
+        return FORMAT.format(Instant.ofEpochMilli(at))
     }
 }

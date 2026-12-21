@@ -23,6 +23,13 @@ private val syncJson = Json {
 /** The payload as the JSON text stored in the sync page's code block. */
 internal fun encodeSyncPayload(payload: SyncPayload): String = syncJson.encodeToString(SyncPayload.serializer(), payload)
 
+/** The payload as JSON, and back: to compare and merge it field by field (SyncMerge). */
+internal fun syncPayloadToJson(payload: SyncPayload): JsonObject =
+    syncJson.encodeToJsonElement(SyncPayload.serializer(), payload) as JsonObject
+
+internal fun syncPayloadFromJson(json: JsonObject): SyncPayload =
+    syncJson.decodeFromJsonElement(SyncPayload.serializer(), json)
+
 /**
  * The payload in a sync code block, or null when the text is not one. A
  * payload needs a string `updatedAt` and a `workspaces` array; everything
@@ -34,6 +41,8 @@ internal fun decodeSyncPayload(text: String): SyncPayload? {
     if (root.stringOrNull("updatedAt").isNullOrBlank() || root["workspaces"] !is JsonArray) return null
     return runCatching { syncJson.decodeFromJsonElement(SyncPayload.serializer(), normalizeSyncPayload(root)) }
         .getOrNull()
+        // Titled as this app titles them, so taking these settings doesn't look like a change to them.
+        ?.let { payload -> payload.copy(workspaces = payload.workspaces.map { it.withPresetTitles() }) }
 }
 
 /**

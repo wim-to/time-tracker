@@ -55,11 +55,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.Role
 import to.wim.timetracker.ui.theme.AppShapes
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import to.wim.timetracker.ui.theme.rememberReducedMotion
 import to.wim.timetracker.ui.theme.workspaceAccentColor
 import to.wim.timetracker.ui.theme.workspaceSolidFillColor
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.focus.onFocusChanged
@@ -73,37 +74,32 @@ import to.wim.timetracker.data.models.Preset
 import to.wim.timetracker.data.models.RecentEntryInfo
 import to.wim.timetracker.data.models.RunningTimerInfo
 import to.wim.timetracker.ui.components.AppTimePickerDialog
-import to.wim.timetracker.ui.components.EditTimerModal
 import to.wim.timetracker.ui.components.PresetEditorScreen
 import androidx.activity.compose.BackHandler
 import to.wim.timetracker.ui.components.ExtraFieldInput
 import to.wim.timetracker.ui.components.RunningGlow
 import to.wim.timetracker.ui.components.TimerHero
+import to.wim.timetracker.viewmodel.ClockTimes
 import to.wim.timetracker.viewmodel.TimerViewModel
 import java.time.OffsetDateTime
-import java.time.format.DateTimeFormatter
 
 @Composable
 fun TimerScreen(
     uiState: TimerViewModel.UiState,
     onWorkspaceSelect: (String) -> Unit,
-    onProjectSelect: (String?) -> Unit,
     onDescriptionChange: (String) -> Unit,
     onExtraValueChange: (String, String) -> Unit,
     onStart: (Long?) -> Unit,
-    onStop: (Long?, String?) -> Unit,
+    onStop: (Long?, String?, Map<String, String>) -> Unit,
     onUpdateStartTime: (String) -> Boolean,
     onNavigateToSettings: () -> Unit,
     onClearError: () -> Unit,
-    onRetryStop: () -> Unit,
     onLoadRunningTimer: (RunningTimerInfo) -> Unit,
     onStopOtherRunningTimer: (RunningTimerInfo) -> Unit,
     onPlusButtonClicked: () -> Unit,
     onRefreshAll: () -> Unit,
-    onOpenEditTimer: () -> Unit,
-    onCloseEditTimer: () -> Unit,
     onQuickSaveDescription: (String) -> Unit = {},
-    onUpdateTimerDetails: (String?, String, Map<String, String>) -> Unit,
+    onUpdateTimerDetails: (String?, Map<String, String>) -> Unit,
     onConfirmDelete: (String, String, Boolean) -> Unit,
     onCancelDelete: () -> Unit,
     onDeleteEntry: () -> Unit,
@@ -220,15 +216,6 @@ fun TimerScreen(
         return
     }
 
-    if (uiState.editTimerOpen && uiState.activeTimer != null) {
-        EditTimerModal(
-            uiState = uiState,
-            onDismiss = onCloseEditTimer,
-            onSave = onUpdateTimerDetails
-        )
-        return
-    }
-
     AnimatedContent(
         targetState = uiState.running && uiState.activeTimer != null,
         transitionSpec = {
@@ -242,7 +229,7 @@ fun TimerScreen(
                 onStop = onStop,
                 onUpdateStartTime = onUpdateStartTime,
                 onNavigateToSettings = onNavigateToSettings,
-                onRetryStop = onRetryStop,
+                onClearError = onClearError,
                 onLoadRunningTimer = onLoadRunningTimer,
                 onStopOtherRunningTimer = onStopOtherRunningTimer,
                 onPlusButtonClicked = onPlusButtonClicked,
@@ -338,17 +325,7 @@ private fun IdleView(
                 .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            uiState.error?.let { err ->
-                val message = localisedMessage(err)
-                Card(shape = AppShapes.Group, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), modifier = Modifier.fillMaxWidth()) {
-                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(message, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer)
-                        IconButton(onClick = onClearError) {
-                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.title_dismiss))
-                        }
-                    }
-                }
-            }
+            uiState.error?.let { ErrorCard(it, onClearError) }
 
             PresetChips(
                 workspaces = uiState.workspaces,
@@ -516,16 +493,16 @@ private fun IdleView(
 @Composable
 private fun RunningView(
     uiState: TimerViewModel.UiState,
-    onStop: (Long?, String?) -> Unit,
+    onClearError: () -> Unit,
+    onStop: (Long?, String?, Map<String, String>) -> Unit,
     onUpdateStartTime: (String) -> Boolean,
     onNavigateToSettings: () -> Unit,
-    onRetryStop: () -> Unit,
     onLoadRunningTimer: (RunningTimerInfo) -> Unit,
     onStopOtherRunningTimer: (RunningTimerInfo) -> Unit,
     onPlusButtonClicked: () -> Unit,
     onRefreshAll: () -> Unit,
     onQuickSaveDescription: (String) -> Unit = {},
-    onUpdateTimerDetails: (String?, String, Map<String, String>) -> Unit,
+    onUpdateTimerDetails: (String?, Map<String, String>) -> Unit,
     onConfirmDelete: (String, String, Boolean) -> Unit,
     onOpenUrl: (String) -> Unit,
     onApplyPreset: (String, Preset) -> Unit = { _, _ -> },
@@ -538,7 +515,7 @@ private fun RunningView(
     val is12h = uiState.timeFormat == "12h"
 
     var startTimeInput by remember(timer.roundedStart, uiState.timeFormat) { mutableStateOf(formatHHMM(timer.roundedStart, is12h)) }
-    var endTimeInput by remember { mutableStateOf("") }
+    var endTimeInput by remember(timer.notionPageId) { mutableStateOf("") }
 
     // Declared here rather than next to its text field: stopping has to hand
     // the draft over so a description typed but not yet saved is not lost.
@@ -557,6 +534,18 @@ private fun RunningView(
         onQuickSaveDescription(titleDraft.trim())
     }
 
+    // Extra fields changed here and not known to be in Notion yet, on top of the entry's own
+    // values: a refresh from Notion doesn't undo them, and Stop hands them over too.
+    var extraEdits by remember(timer.notionPageId) { mutableStateOf(emptyMap<String, String>()) }
+    LaunchedEffect(uiState.extraValues) {
+        extraEdits = extraEdits.filter { (name, value) -> uiState.extraValues[name] != value }
+    }
+    LaunchedEffect(extraEdits, uiState.isStopping) {
+        if (uiState.isStopping || extraEdits.isEmpty()) return@LaunchedEffect
+        kotlinx.coroutines.delay(600)
+        onUpdateTimerDetails(null, extraEdits)
+    }
+
     val focusManager = LocalFocusManager.current
 
     var showTimeErrorDialog by remember { mutableStateOf(false) }
@@ -571,9 +560,7 @@ private fun RunningView(
                 TextButton(
                     onClick = {
                         showTimeErrorDialog = false
-                        val nextDayMs = pendingEndTimeMs + 24 * 3600 * 1000L
-                        onStop(nextDayMs, titleDraft)
-                        endTimeInput = ""
+                        onStop(ClockTimes.plusDays(pendingEndTimeMs, 1), titleDraft, extraEdits)
                     }
                 ) {
                     Text(stringResource(R.string.btn_next_day))
@@ -602,7 +589,7 @@ private fun RunningView(
     }
     when (pickerOpen) {
         "start" -> {
-            val odt = runCatching { OffsetDateTime.parse(timer.roundedStart) }.getOrNull() ?: OffsetDateTime.now()
+            val odt = ClockTimes.local(timer.roundedStart) ?: java.time.ZonedDateTime.now()
             AppTimePickerDialog(
                 title = stringResource(R.string.title_select_start_time),
                 initialHour = odt.hour,
@@ -643,7 +630,7 @@ private fun RunningView(
             pendingEndTimeMs = manualEnd
             showTimeErrorDialog = true
         } else {
-            onStop(manualEnd, titleDraft)
+            onStop(manualEnd, titleDraft, extraEdits)
         }
     }
 
@@ -699,6 +686,8 @@ private fun RunningView(
                     .verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                uiState.error?.let { ErrorCard(it, onClearError) }
+
                 PresetChips(
                     workspaces = uiState.workspaces,
                     signedIn = uiState.signedIn,
@@ -741,32 +730,14 @@ private fun RunningView(
 
                 uiState.stopError?.let { err ->
                     val errMsg = localisedMessage(err)
-                    Card(shape = AppShapes.Group, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), modifier = Modifier.fillMaxWidth()) {
+                    Card(shape = AppShapes.Group, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
                         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(errMsg, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer)
                             if (!isValidationMessage(err)) {
-                                TextButton(onClick = onRetryStop) { Text(stringResource(R.string.toast_stop_retry)) }
+                                TextButton(onClick = handleStopClick) { Text(stringResource(R.string.toast_stop_retry)) }
                             }
                         }
                     }
-                }
-
-                var localProjectId by remember(timer.notionPageId) { mutableStateOf(uiState.selectedProjectId) }
-                var localExtras by remember(timer.notionPageId) { mutableStateOf(uiState.extraValues) }
-                var pendingSave by remember(timer.notionPageId) { mutableStateOf(false) }
-                LaunchedEffect(uiState.extraFieldDefs, uiState.selectedProjectId, uiState.extraValues, timer.notionPageId) {
-                    // A refresh from Notion must not overwrite an edit that has not been
-                    // saved yet (the save is debounced by 600 ms, the auto-refresh runs
-                    // every 60 s; without this the value snapped back while typing).
-                    if (pendingSave) return@LaunchedEffect
-                    localProjectId = uiState.selectedProjectId
-                    localExtras = uiState.extraValues
-                }
-                LaunchedEffect(localProjectId, localExtras, pendingSave) {
-                    if (!pendingSave) return@LaunchedEffect
-                    kotlinx.coroutines.delay(600)
-                    onUpdateTimerDetails(localProjectId, timer.description, localExtras)
-                    pendingSave = false
                 }
 
                 // The tinted screen shows through the card a little, so it reads as part of
@@ -830,11 +801,8 @@ private fun RunningView(
                     uiState.extraFieldDefs.forEach { def ->
                         ExtraFieldInput(
                             fieldDef = def,
-                            value = localExtras[def.propName] ?: "",
-                            onValueChange = { value ->
-                                localExtras = localExtras + (def.propName to value)
-                                pendingSave = true
-                            },
+                            value = extraEdits[def.propName] ?: uiState.extraValues[def.propName] ?: "",
+                            onValueChange = { value -> extraEdits = extraEdits + (def.propName to value) },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -869,6 +837,23 @@ private fun RunningView(
                 )
 
                 Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+/** A message about something that went wrong, with a button to close it. Read out as it appears. */
+@Composable
+private fun ErrorCard(error: String, onDismiss: () -> Unit) {
+    Card(
+        shape = AppShapes.Group,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+    ) {
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(localisedMessage(error), modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer)
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.title_dismiss))
             }
         }
     }
@@ -1493,6 +1478,7 @@ private fun localisedMessage(raw: String): String {
         "update_failed" -> R.string.toast_update_error
         "delete_failed" -> R.string.toast_delete_error
         "running_timers_failed" -> R.string.error_running_timers_failed
+        "end_before_start" -> R.string.toast_end_before_start
         "start_in_future" -> R.string.toast_start_in_future
         "required_fields_missing" -> R.string.toast_required_fields_missing
         "required_fields_before_stopping" -> R.string.toast_required_before_stopping
@@ -1509,7 +1495,7 @@ private fun localisedMessage(raw: String): String {
 /** True for the validation messages that the user fixes by filling the form in,
  *  rather than by retrying the failed call. */
 private fun isValidationMessage(raw: String): Boolean =
-    raw.substringBefore('|') in setOf("required_fields_before_stopping", "description_before_stopping")
+    raw.substringBefore('|') in setOf("required_fields_before_stopping", "description_before_stopping", "end_before_start")
 
 /**
  * Heads a list section (active timers, recent entries) in Title Medium. Space above it, not a
@@ -1556,7 +1542,7 @@ private fun formatElapsed(totalSeconds: Long): String {
 }
 
 private fun formatHHMM(iso: String, is12h: Boolean = false): String = runCatching {
-    val odt = OffsetDateTime.parse(iso)
+    val odt = ClockTimes.local(iso) ?: return@runCatching ""
     if (is12h) {
         val hr = odt.hour
         val ampm = if (hr >= 12) "PM" else "AM"
@@ -1582,9 +1568,7 @@ private fun parseHHMMToISO(hhMM: String, referenceISO: String): String? = runCat
     val m = parts[1].toInt()
     if (isPM && h < 12) h += 12
     if (isAM && h == 12) h = 0
-    val base = OffsetDateTime.parse(referenceISO)
-    val target = base.withHour(h).withMinute(m).withSecond(0).withNano(0)
-    DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(target)
+    ClockTimes.onDayOf(referenceISO, h, m)?.let { ClockTimes.iso(it) }
 }.getOrNull()
 
 private fun parseHHMMToMillis(hhMM: String, referenceISO: String): Long? = runCatching {
@@ -1593,7 +1577,8 @@ private fun parseHHMMToMillis(hhMM: String, referenceISO: String): Long? = runCa
 }.getOrNull()
 
 private fun formatDate(iso: String, format: String = "DD/MM/YYYY"): String = runCatching {
-    val odt = OffsetDateTime.parse(iso)
+    // An entry can also have a date without a time (set by hand in Notion).
+    val odt = ClockTimes.local(iso)?.toLocalDate() ?: java.time.LocalDate.parse(iso)
     when (format) {
         "MM/DD/YYYY" -> "%02d/%02d/%04d".format(odt.monthValue, odt.dayOfMonth, odt.year)
         "YYYY-MM-DD" -> "%04d-%02d-%02d".format(odt.year, odt.monthValue, odt.dayOfMonth)
@@ -1606,14 +1591,14 @@ private fun formatRecentRange(startISO: String?, endISO: String?, dateFormat: St
     val startDateStr = formatDate(startISO, dateFormat)
     val startTimeStr = formatHHMM(startISO, is12h)
     if (endISO == null || endISO.isBlank()) {
-        return "$startDateStr $startTimeStr"
+        return "$startDateStr $startTimeStr".trim()
     }
     val endDateStr = formatDate(endISO, dateFormat)
     val endTimeStr = formatHHMM(endISO, is12h)
-    return if (startDateStr == endDateStr) {
+    return if (startDateStr == endDateStr && endTimeStr.isNotEmpty()) {
         "$startDateStr $startTimeStr → $endTimeStr"
     } else {
-        "$startDateStr $startTimeStr → $endDateStr $endTimeStr"
+        "$startDateStr $startTimeStr → $endDateStr $endTimeStr".replace("  ", " ").trim()
     }
 }
 

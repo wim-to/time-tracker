@@ -16,6 +16,9 @@ import to.wim.timetracker.data.repository.SessionEvent
 import to.wim.timetracker.data.repository.SettingsRepository
 import to.wim.timetracker.data.repository.SettingsSyncer
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import to.wim.timetracker.service.FirebasePushTokens
 import to.wim.timetracker.service.PrefsRegisteredPushToken
@@ -42,9 +45,10 @@ class TimeTrackerApp : Application() {
             AuthClient(),
             accountData = LocalAccountData(),
             userIdOf = { accessToken -> notionClient.signedInUserId(accessToken) },
+            whileNotSyncing = { switch -> settingsSyncer.paused(switch) },
         )
         notionRepository = NotionRepository(notionSession, notionClient)
-        settingsSyncer = SettingsSyncer(settingsRepository, notionRepository, SyncClient(notionSession))
+        settingsSyncer = SettingsSyncer(settingsRepository, SyncClient(notionSession))
         pushRegistrar = PushRegistrar(
             wanted = { notionSession.isSignedIn() && settingsRepository.isSyncEnabled() },
             notionToken = { notionSession.token() },
@@ -57,8 +61,10 @@ class TimeTrackerApp : Application() {
         appScope.launch {
             notionSession.events.collect { event ->
                 when (event) {
-                    is SessionEvent.SignedIn ->
+                    is SessionEvent.SignedIn -> {
+                        syncSettings()
                         if (event.accountChanged) runCatching { pushRegistrar.accountChanged() } else updatePushRegistration()
+                    }
                     // The sign-in is gone, so the server can't be told. Dropping the push address
                     // makes sure a timer of this account no longer reaches the phone when
                     // someone else signs in next.
@@ -68,6 +74,19 @@ class TimeTrackerApp : Application() {
             }
         }
         appScope.launch { runCatching { notionSession.claimAccountData() } }
+        // A changed setting is synced shortly after the change, whatever screen is open by then.
+        appScope.launch {
+            settingsRepository.unsyncedChangeFlow.distinctUntilChanged().collectLatest { change ->
+                if (change == null) return@collectLatest
+                delay(SYNC_AFTER_CHANGE_MS)
+                syncSettings()
+            }
+        }
+    }
+
+    /** Syncs now, unless signed out. Failures are left for the next sync, which reports them. */
+    fun syncSettings() {
+        if (notionSession.isSignedIn()) appScope.launch { runCatching { settingsSyncer.syncNow() } }
     }
 
     /** What on this phone belongs to the signed-in Notion account (see AccountSwitch). */
@@ -88,5 +107,10 @@ class TimeTrackerApp : Application() {
     /** Registers this phone for timer notifications, or removes it, as the settings say. */
     fun updatePushRegistration() {
         appScope.launch { runCatching { pushRegistrar.update() } }
+    }
+
+    private companion object {
+        /** Same pause as the Windows app (SYNC_AFTER_CHANGE_MS in useStore.js). */
+        const val SYNC_AFTER_CHANGE_MS = 2_000L
     }
 }

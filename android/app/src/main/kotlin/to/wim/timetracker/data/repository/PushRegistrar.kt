@@ -8,7 +8,10 @@ interface PushTokens {
     /** The current token, created when needed; null when Firebase can't give one (no Play services). */
     suspend fun token(): String?
 
-    /** Forgets the token, so Firebase has no address for this phone until asked again. */
+    /**
+     * Forgets the token, so Firebase has no address for this phone until asked again. Throws when
+     * that didn't work (offline).
+     */
     suspend fun delete()
 }
 
@@ -42,6 +45,10 @@ class PushRegistrar(
 
     /** Registers or removes this phone, whichever the current settings call for. */
     suspend fun update() = mutex.withLock {
+        if (registered.get() == TO_BE_DROPPED) {
+            tokens.delete()
+            registered.set(null)
+        }
         if (wanted()) {
             val token = tokens.token() ?: return@withLock
             api.register(token)
@@ -74,9 +81,18 @@ class PushRegistrar(
 
     private suspend fun removeLocked(notionToken: String) {
         val token = registered.get() ?: return
-        // The server also forgets addresses Firebase reports gone, so a failed removal is harmless.
-        if (notionToken.isNotBlank()) runCatching { api.unregister(token, notionToken) }
-        registered.set(null)
-        runCatching { tokens.delete() }
+        // Either is enough: the server also forgets addresses Firebase reports gone.
+        val unregistered =
+            token != TO_BE_DROPPED && notionToken.isNotBlank() && runCatching { api.unregister(token, notionToken) }.isSuccess
+        val deleted = runCatching { tokens.delete() }.isSuccess
+        registered.set(if (unregistered || deleted) null else TO_BE_DROPPED)
+    }
+
+    private companion object {
+        /**
+         * Remembered instead of the address when neither worked (offline): the server may still
+         * send that account's timers here, so the address goes before anything is registered again.
+         */
+        const val TO_BE_DROPPED = "to-be-dropped"
     }
 }
