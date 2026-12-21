@@ -16,6 +16,13 @@ the other device. They now send only what the user changed, one write at a time.
 no longer repeated after a server error, because Notion may have made it already and a second running
 entry would appear; a rate limit is still waited out and retried.
 
+## 2026-12-21: The plist alert in the build tools is accepted for now
+
+A new high alert for plist (GHSA-rwwr-mcmf-whxp) made the vulnerability check fail on `main`.
+plist comes with electron-builder, only for building macOS apps, and is not part of the installed
+app; it is only fixed in plist 5, which electron-builder doesn't accept yet. It is on the accepted
+list, like the tar alerts, with the condition for removing it (electron-builder accepts plist 5).
+
 ## 2026-12-21: A release checks CI once, and CI on main tests only the newest commit
 
 Three changes merged one after another made a release give up: CI ran on `main` for each of them,

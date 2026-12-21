@@ -89,7 +89,7 @@ Use `gradlew.bat` on Windows. Android Studio writes `local.properties` with the 
 
 ## Release builds (CI)
 
-`.github/workflows/ci.yml` checks every pull request and every push to `main` (an outdated run of the same pull request is cancelled). On pull requests from Claude Code (`claude/` branches) it skips the lint and test steps marked below, because the Claude session already ran them; pushes to `main` and other pull requests run everything:
+`.github/workflows/ci.yml` checks every pull request and every push to `main` (an outdated run of the same pull request, or of `main` when a newer commit arrives, is cancelled). On pull requests from Claude Code (`claude/` branches) it skips the lint and test steps marked below, because the Claude session already ran them; pushes to `main` and other pull requests run everything:
 - **Windows checks** (Linux): lint\*, unit tests\*, renderer build, and a vulnerability check of the packages that ship in the app and of every other package ([testing.md](testing.md#vulnerability-check-ci)).
 - **Windows build** (Windows): builds the Dev installer, installs it silently, starts it, checks its window, uninstalls it, and attaches the installer to the run (**Checks → CI → Artifacts**).
 - **Android**: release-script tests\*, unit tests\*, lint\* (errors fail), debug and release builds, and `TimeTracker-<version>-debug.apk` attached to the run. It installs as *Time Tracker Dev* next to the real app. Test and lint reports are attached too.
