@@ -485,7 +485,8 @@ function RunningView({
   // a refresh from Notion must not overwrite the draft.
   const pendingExtrasRef = useRef(null);
   const extrasTimeoutRef = useRef(null);
-  const descSaveRef = useRef(null);
+  // The last save sent. Saves go out one at a time, so once it is done all are.
+  const lastSaveRef = useRef(null);
   // True while unsaved edits are written just before stopping, so the Stop
   // button shows its spinner right away and can't be clicked twice.
   const [flushingStop, setFlushingStop] = useState(false);
@@ -503,18 +504,26 @@ function RunningView({
 
   const saveDescription = (desc) => {
     cancelPendingDescription();
-    descSaveRef.current = saveDetails(desc, cancelPendingExtras());
+    saveDetails(desc, cancelPendingExtras());
   };
 
   // Writes the description and the edited fields. Fields that couldn't be written stay pending,
-  // so the next save or Stop tries again and a refresh doesn't show the old value.
-  const saveDetails = async (desc, edits) => {
+  // so the next save or Stop tries again and a refresh doesn't show the old value. Fields Notion
+  // refuses for good go back to the value they had: kept, they would block every Stop.
+  const saveDetails = (desc, edits) => {
     const pageId = timer.notionPageId;
-    const saved = await updateTimerDetails(desc, edits || {});
-    if (!saved && edits && useStore.getState().timer.notionPageId === pageId) {
-      pendingExtrasRef.current = { ...edits, ...pendingExtrasRef.current };
-    }
-    return saved;
+    const save = async () => {
+      const saved = await updateTimerDetails(desc, edits || {});
+      const state = useStore.getState();
+      if (!saved && edits && state.timer.notionPageId === pageId) {
+        if (state.detailsRefused) setLocalExtras({ ...state.extraValues, ...pendingExtrasRef.current });
+        else pendingExtrasRef.current = { ...edits, ...pendingExtrasRef.current };
+      }
+      return saved;
+    };
+    const result = save();
+    lastSaveRef.current = result;
+    return result;
   };
 
   // The description is saved by itself a moment after the user stops typing (same rule and
@@ -588,8 +597,8 @@ function RunningView({
     flushingRef.current = true;
     setFlushingStop(true);
     try {
-      // Clicking Stop blurs the description first; let that save land.
-      await descSaveRef.current;
+      // Clicking Stop blurs the description first; let that save, and a field's own save, land.
+      await lastSaveRef.current;
       const pendingExtras = cancelPendingExtras();
       const savedDesc = useStore.getState().description;
       const desc = localDescRef.current;

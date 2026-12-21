@@ -68,7 +68,11 @@ class TimeTrackerApp : Application() {
                     // The sign-in is gone, so the server can't be told. Dropping the push address
                     // makes sure a timer of this account no longer reaches the phone when
                     // someone else signs in next.
-                    SessionEvent.Expired -> runCatching { pushRegistrar.signedOut("") }
+                    SessionEvent.Expired -> {
+                        // The notification's Stop can't reach Notion any more; signing in again brings it back.
+                        stopService(Intent(this@TimeTrackerApp, TimerForegroundService::class.java))
+                        runCatching { pushRegistrar.signedOut("") }
+                    }
                     is SessionEvent.SignInFailed -> Unit
                 }
             }

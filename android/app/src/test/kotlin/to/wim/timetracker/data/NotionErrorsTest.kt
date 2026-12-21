@@ -5,6 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import to.wim.timetracker.data.api.isConnectionError
 import to.wim.timetracker.data.api.isPageDeletedError
+import to.wim.timetracker.data.api.isRefusedEdit
 
 class NotionErrorsTest {
 
@@ -15,6 +16,14 @@ class NotionErrorsTest {
         assertTrue(isConnectionError("Could not renew the Notion sign-in (Network error reaching the sign-in server: timeout)"))
         assertFalse(isConnectionError("Could not find database"))
         assertFalse(isConnectionError(null))
+    }
+
+    @Test
+    fun `a value Notion refuses for good is told apart from a failure that can pass`() {
+        assertTrue(isRefusedEdit("Client is not a property that exists."))
+        assertTrue(isRefusedEdit("Client is expected to be rich_text."))
+        assertFalse(isRefusedEdit("Network error: timeout"))
+        assertFalse(isRefusedEdit("Notion API error (HTTP 502)"))
     }
 
     @Test

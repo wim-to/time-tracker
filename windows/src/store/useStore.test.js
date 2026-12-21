@@ -897,3 +897,48 @@ test('a timer found in Notion does not replace the one being started', async () 
   assert.equal(useStore.getState().timer.running, false);
   useStore.setState({ isStarting: false });
 });
+
+test('an edit waiting behind another save still reaches its own entry after a switch', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api, log } = quietApi();
+  stillRunningInNotion(api);
+  await settled();
+  const update = api.updatePage;
+  api.updatePage = async (...args) => { await new Promise((r) => setTimeout(r, 10)); return update(...args); };
+  useStore.setState(runningState({ extraFieldDefs: twoFields, extraValues: { Client: 'Acme', People: '' } }));
+  const first = useStore.getState().updateTimerDetails('Saved', { Client: 'Other' });
+  const second = useStore.getState().updateTimerDetails('Typed just before', {});
+  await new Promise((r) => setTimeout(r, 2));
+  // The other timer happens to have the very description that was typed.
+  useStore.setState((s) => ({ timer: { ...s.timer, notionPageId: 'p2' }, description: 'Typed just before' }));
+  await Promise.all([first, second]);
+  const titles = log.updated.filter((u) => u.properties.Name);
+  assert.equal(titles.length, 1);
+  assert.equal(titles[0].pageId, 'p1');
+  assert.equal(useStore.getState().description, 'Typed just before');
+});
+
+test('a stop that a refresh noticed first still counts as stopped, so the new timer starts', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api } = quietApi();
+  useStore.setState(runningState());
+  api.stopTimeEntry = async () => {
+    useStore.setState({ timer: { running: false, notionPageId: null } });
+    return { ok: true };
+  };
+  assert.equal(await useStore.getState()._stopActivePage(), true);
+});
+
+test('a field Notion refuses for good is marked, a failed connection is not', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api } = quietApi();
+  stillRunningInNotion(api);
+  await settled();
+  useStore.setState(runningState());
+  api.updatePage = async () => { throw new Error('Client is not a property that exists.'); };
+  assert.equal(await useStore.getState().updateTimerDetails('A', {}), false);
+  assert.equal(useStore.getState().detailsRefused, true);
+  api.updatePage = async () => { throw new Error('Network error reaching Notion: fetch failed'); };
+  assert.equal(await useStore.getState().updateTimerDetails('A', {}), false);
+  assert.equal(useStore.getState().detailsRefused, false);
+});

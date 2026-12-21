@@ -33,6 +33,14 @@ export function isSignInCancelled(err) {
 }
 
 /**
+ * True when Notion will never take the value: the property was renamed, removed or changed type.
+ * Trying again can't help then. Same rule as Android's NotionErrors.kt.
+ */
+export function isRefusedEdit(message) {
+  return /is not a property that exists|is expected to be|failed validation/i.test(message || '');
+}
+
+/**
  * True when Notion says the entry's page is gone (deleted, in the trash, or no longer shared).
  * Looks for Notion's own wording, not for "404" anywhere: page ids and titles can contain that.
  */

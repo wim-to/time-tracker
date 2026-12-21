@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import to.wim.timetracker.TimeTrackerApp
 import to.wim.timetracker.data.api.NotSignedInException
 import to.wim.timetracker.data.api.isPageDeletedError
+import to.wim.timetracker.data.api.isRefusedEdit
 import to.wim.timetracker.data.api.objOrNull
 import to.wim.timetracker.data.models.*
 import to.wim.timetracker.ShortcutHelper
@@ -81,6 +82,8 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         val extraValues: Map<String, String> = emptyMap(),
         val running: Boolean = false,
         val activeTimer: ActiveTimer? = null,
+        /** Extra fields changed on screen and not known to be in Notion yet. */
+        val unsavedExtras: UnsavedExtras? = null,
         val elapsedSeconds: Long = 0L,
         val error: String? = null,
         val stopError: String? = null,
@@ -106,7 +109,14 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         val showNotionLink: Boolean = true,
         val showArchiveAction: Boolean = true,
         val presetEditor: PresetEditor? = null
-    )
+    ) {
+        /** The unsaved extra fields of the entry [pageId]; those of another entry don't count. */
+        fun unsavedExtrasOf(pageId: String): Map<String, String> =
+            unsavedExtras?.takeIf { it.pageId == pageId }?.values.orEmpty()
+    }
+
+    /** Unsaved extra field [values] of the running entry [pageId]. */
+    data class UnsavedExtras(val pageId: String, val values: Map<String, String>)
 
     /** A preset being created ([presetId] null) or edited in the preset editor. */
     data class PresetEditor(
@@ -122,6 +132,9 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private val _uiState = MutableStateFlow(UiState())
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
+
+    /** The running entry's page and its description as it stands in the input. */
+    private var descriptionDraft: Pair<String, String>? = null
 
     private val settingsRepo get() = (app as TimeTrackerApp).settingsRepository
     private val notionRepo get() = (app as TimeTrackerApp).notionRepository
@@ -244,6 +257,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         presetFieldsJob?.cancel()
         pendingPreset = null
         pendingActionAfterWarning = null
+        descriptionDraft = null
         recentlyStopped.clear()
         recentlyStarted.clear()
         _uiState.update { old ->
@@ -620,6 +634,9 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
             return
         }
         val running = result.getOrThrow()
+        // Started a moment ago, perhaps on another device: Notion's list can still miss it.
+        val startedAgoMs = runCatching { System.currentTimeMillis() - parseIso(timer.rawStart) }.getOrDefault(Long.MAX_VALUE)
+        if (startedAgoMs in 0..RECENTLY_STOPPED_TTL_MS) return
         if (running.none { it.pageId == timer.notionPageId } && !wasJustStarted(timer.notionPageId)) {
             // Switched to another timer while Notion was asked: this answer isn't about that one.
             if (_uiState.value.activeTimer?.notionPageId != timer.notionPageId) return
@@ -646,13 +663,31 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** An extra field of the running entry was changed on screen; the screen saves it a moment later. */
+    fun editExtraField(name: String, value: String) = _uiState.update { state ->
+        val pageId = state.activeTimer?.notionPageId ?: return@update state
+        state.copy(unsavedExtras = UnsavedExtras(pageId, state.unsavedExtrasOf(pageId) + (name to value)))
+    }
+
+    /** The description as it is being typed, so "Stop and start new" can save it too. */
+    fun noteDescriptionDraft(pageId: String, text: String) {
+        descriptionDraft = pageId to text
+    }
+
+    /** Drops edits that are saved or refused, except those changed again since. */
+    private fun forgetExtraEdits(done: Map<String, String>) = _uiState.update { state ->
+        val unsaved = state.unsavedExtras ?: return@update state
+        state.copy(unsavedExtras = unsaved.copy(values = unsaved.values.filter { (name, value) -> done[name] != value }))
+    }
+
     fun quickSaveDescription(description: String) = updateTimerDetails(description, emptyMap())
 
     /** Saves the running entry's description (null: unchanged) and the extra fields in [extraEdits]. */
     fun updateTimerDetails(description: String?, extraEdits: Map<String, String>) {
-        val timer = _uiState.value.activeTimer ?: return
+        val asked = _uiState.value
+        val timer = asked.activeTimer ?: return
         accountScope.launch {
-            when (val result = saveDetails(timer.notionPageId, description, extraEdits)) {
+            when (val result = saveDetails(timer.notionPageId, description, extraEdits, asked)) {
                 is SaveResult.Saved -> if (result.wrote) {
                     syncServiceNotifications()
                     loadRunningTimers()
@@ -676,11 +711,17 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
     /**
      * Writes the description (null: leave it) and the extra fields in [extraEdits] of the running
      * entry [pageId] to Notion, after any write that is still under way, and keeps them here once
-     * Notion has them. Does nothing when that entry is no longer the one shown.
+     * Notion has them. When another entry is shown by the time it's this write's turn, the edit
+     * still goes to the entry it was made on, compared with what that one had ([asked]).
      */
-    private suspend fun saveDetails(pageId: String, description: String?, extraEdits: Map<String, String>): SaveResult =
+    private suspend fun saveDetails(
+        pageId: String,
+        description: String?,
+        extraEdits: Map<String, String>,
+        asked: UiState = _uiState.value,
+    ): SaveResult =
         entryWrites.withLock {
-            val state = _uiState.value
+            val state = _uiState.value.takeIf { it.activeTimer?.notionPageId == pageId } ?: asked
             val timer = state.activeTimer?.takeIf { it.notionPageId == pageId } ?: return@withLock SaveResult.Saved(false)
             val newDescription = (description ?: timer.description).trim()
             val startMs = runCatching { parseIso(timer.rawStart) }.getOrDefault(System.currentTimeMillis())
@@ -690,8 +731,10 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
             if (properties.isNotEmpty()) {
                 val written = writeEntry(pageId, properties)
                 written.exceptionOrNull()?.let { err ->
-                    return@withLock if (isPageDeletedError(err.message)) SaveResult.Deleted
-                    else SaveResult.Failed(uiError(UiError.UPDATE_FAILED, err))
+                    if (isPageDeletedError(err.message)) return@withLock SaveResult.Deleted
+                    // Kept, a field Notion refuses for good would block every Stop: it goes back to its old value.
+                    if (isRefusedEdit(err.message)) forgetExtraEdits(extraEdits)
+                    return@withLock SaveResult.Failed(uiError(UiError.UPDATE_FAILED, err))
                 }
             }
             // Stopped or switched while the write was under way: its values must not come back.
@@ -703,6 +746,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                     extraValues = now.extraValues + extraEdits,
                 )
             }
+            forgetExtraEdits(extraEdits)
             storeActiveTimer(pageId)
             SaveResult.Saved(properties.isNotEmpty())
         }
@@ -900,7 +944,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         accountScope.launch {
             // On a cold start the stored timer is put on screen first.
             withTimeoutOrNull(10_000L) {
-                _uiState.first { it.settingsLoaded && it.activeTimer != null }
+                _uiState.first { it.settingsLoaded && it.activeTimer?.notionPageId == pageId }
             } ?: return@launch
             if (_uiState.value.isStopping || _uiState.value.activeTimer?.notionPageId != pageId) return@launch
             refreshActiveTimerFieldsIfRunning()
@@ -1000,14 +1044,16 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
             if (timer != null) {
                 // Same check as the Stop button: the entry keeps running, the new one isn't
                 // started, and the running view says what to fill in.
-                val blocked = stopBlockedReason(state, timer, state.description, state.extraValues)
+                val description = descriptionDraft?.takeIf { it.first == timer.notionPageId }?.second ?: state.description
+                val extraEdits = state.unsavedExtrasOf(timer.notionPageId)
+                val blocked = stopBlockedReason(state, timer, description.trim(), state.extraValues + extraEdits)
                 if (blocked != null) {
                     _uiState.update { it.copy(stopError = blocked) }
                     return@launch
                 }
                 _uiState.update { it.copy(isStopping = true, stopError = null) }
-                // A description that was typed but not written yet goes to Notion first.
-                val saved = saveDetails(timer.notionPageId, state.description, emptyMap())
+                // What was typed but not written yet goes to Notion first.
+                val saved = saveDetails(timer.notionPageId, description, extraEdits)
                 if (saved is SaveResult.Failed) {
                     _uiState.update { it.copy(isStopping = false, stopError = saved.message) }
                     return@launch
@@ -1087,10 +1133,27 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
             val stored = settingsRepo.getActiveTimer()
             if (active == null) {
                 // Started on Windows while this screen was away (TimerPushService stored it).
-                if (stored != null) showActiveTimerFromElsewhere(stored)
+                if (stored != null) {
+                    showActiveTimerFromElsewhere(stored)
+                    checkActiveTimerStillRunning()
+                }
                 return@launch
             }
-            if (stored != null) return@launch
+            if (stored != null) {
+                // Switched on Windows while this screen was away. A timer picked up here is shown
+                // just before it is stored, so look twice before taking the stored one.
+                if (stored.notionPageId != active.notionPageId) {
+                    delay(1_000L)
+                    val now = _uiState.value
+                    val latest = settingsRepo.getActiveTimer()
+                    if (latest != null && !now.isStopping && !now.isStarting &&
+                        now.activeTimer?.notionPageId == active.notionPageId && latest.notionPageId != active.notionPageId
+                    ) showActiveTimerFromElsewhere(latest)
+                }
+                // It may have been stopped elsewhere: stopping it here again would overwrite its end time.
+                checkActiveTimerStillRunning()
+                return@launch
+            }
             if (_uiState.value.activeTimer?.notionPageId != active.notionPageId) return@launch
             handleTimerStoppedFromService(active.notionPageId)
         }

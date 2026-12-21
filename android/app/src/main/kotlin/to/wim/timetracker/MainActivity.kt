@@ -280,6 +280,8 @@ private fun AppNavigation(
                 onRefreshAll = timerViewModel::refreshAll,
                 onQuickSaveDescription = timerViewModel::quickSaveDescription,
                 onUpdateTimerDetails = timerViewModel::updateTimerDetails,
+                onEditExtraField = timerViewModel::editExtraField,
+                onDescriptionDraft = timerViewModel::noteDescriptionDraft,
                 onConfirmDelete = { pageId, title, isRunning -> timerViewModel.confirmDelete(pageId, title, isRunning) },
                 onCancelDelete = timerViewModel::cancelDelete,
                 onDeleteEntry = timerViewModel::deleteEntry,

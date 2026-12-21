@@ -102,6 +102,8 @@ fun TimerScreen(
     onRefreshAll: () -> Unit,
     onQuickSaveDescription: (String) -> Unit = {},
     onUpdateTimerDetails: (String?, Map<String, String>) -> Unit,
+    onEditExtraField: (String, String) -> Unit,
+    onDescriptionDraft: (String, String) -> Unit,
     onConfirmDelete: (String, String, Boolean) -> Unit,
     onCancelDelete: () -> Unit,
     onDeleteEntry: () -> Unit,
@@ -238,6 +240,8 @@ fun TimerScreen(
                 onRefreshAll = onRefreshAll,
                 onQuickSaveDescription = onQuickSaveDescription,
                 onUpdateTimerDetails = onUpdateTimerDetails,
+                onEditExtraField = onEditExtraField,
+                onDescriptionDraft = onDescriptionDraft,
                 onConfirmDelete = onConfirmDelete,
                 onOpenUrl = onOpenUrl,
                 onApplyPreset = onApplyPreset,
@@ -505,6 +509,8 @@ private fun RunningView(
     onRefreshAll: () -> Unit,
     onQuickSaveDescription: (String) -> Unit = {},
     onUpdateTimerDetails: (String?, Map<String, String>) -> Unit,
+    onEditExtraField: (String, String) -> Unit,
+    onDescriptionDraft: (String, String) -> Unit,
     onConfirmDelete: (String, String, Boolean) -> Unit,
     onOpenUrl: (String) -> Unit,
     onApplyPreset: (String, Preset) -> Unit = { _, _ -> },
@@ -528,6 +534,8 @@ private fun RunningView(
     LaunchedEffect(timer.description) {
         if (!titleFocused) titleDraft = timer.description
     }
+    // "Stop and start new" doesn't pass through this view; it takes the draft from the view model.
+    LaunchedEffect(timer.notionPageId, titleDraft) { onDescriptionDraft(timer.notionPageId, titleDraft) }
     // The description is saved by itself a moment after the user stops typing. Stopping
     // hands the draft over itself, so no save runs alongside it.
     LaunchedEffect(titleDraft, timer.description, uiState.isStopping) {
@@ -538,10 +546,7 @@ private fun RunningView(
 
     // Extra fields changed here and not known to be in Notion yet, on top of the entry's own
     // values: a refresh from Notion doesn't undo them, and Stop hands them over too.
-    var extraEdits by remember(timer.notionPageId) { mutableStateOf(emptyMap<String, String>()) }
-    LaunchedEffect(uiState.extraValues) {
-        extraEdits = extraEdits.filter { (name, value) -> uiState.extraValues[name] != value }
-    }
+    val extraEdits = uiState.unsavedExtrasOf(timer.notionPageId)
     LaunchedEffect(extraEdits, uiState.isStopping) {
         if (uiState.isStopping || extraEdits.isEmpty()) return@LaunchedEffect
         kotlinx.coroutines.delay(600)
@@ -804,7 +809,7 @@ private fun RunningView(
                         ExtraFieldInput(
                             fieldDef = def,
                             value = extraEdits[def.propName] ?: uiState.extraValues[def.propName] ?: "",
-                            onValueChange = { value -> extraEdits = extraEdits + (def.propName to value) },
+                            onValueChange = { value -> onEditExtraField(def.propName, value) },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { errorMessage, isConnectionError, isPageDeletedError, isSignInCancelled } from './errors.js';
+import { errorMessage, isConnectionError, isPageDeletedError, isRefusedEdit, isSignInCancelled } from './errors.js';
 
 test('strips the IPC wrapper from error messages', () => {
   const err = new Error("Error invoking remote method 'notion:create': Error: Could not find database");
@@ -36,4 +36,12 @@ test('only a page Notion says is gone counts as deleted', () => {
   assert.equal(isPageDeletedError('Notion API error (HTTP 404)'), true);
   assert.equal(isPageDeletedError('Could not find property 404-review'), false);
   assert.equal(isPageDeletedError(undefined), false);
+});
+
+test('a value Notion refuses for good is told apart from a failure that can pass', () => {
+  assert.equal(isRefusedEdit('Client is not a property that exists.'), true);
+  assert.equal(isRefusedEdit('Client is expected to be rich_text.'), true);
+  assert.equal(isRefusedEdit('body failed validation: body.properties.Hours.number should be a number'), true);
+  assert.equal(isRefusedEdit('Network error reaching Notion: fetch failed'), false);
+  assert.equal(isRefusedEdit('Notion API error (HTTP 502)'), false);
 });

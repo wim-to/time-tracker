@@ -3,7 +3,7 @@ import { computeStartTime, computeEndTime } from '../lib/rounding.js';
 import { startForStop } from '../lib/stopStart.js';
 import { toNotionDateTime, fallbackDescription, isFallbackDescription, addDays } from '../lib/format.js';
 import { t, setLocale } from '../lib/i18n.js';
-import { errorMessage, isPageDeletedError, isSignInCancelled } from '../lib/errors.js';
+import { errorMessage, isPageDeletedError, isRefusedEdit, isSignInCancelled } from '../lib/errors.js';
 import { withPresetTitles, needsPresetTitles } from '../lib/presets.js';
 import { isFarAhead, mergeSettings, nextStamp, sameSettings, syncDecision } from '../lib/syncDecision.js';
 import { countMissingExtraProps } from '../lib/schema.js';
@@ -243,6 +243,8 @@ export const useStore = create((set, get) => ({
   description: '',
   extraFieldDefs: [],
   extrasLoading: false,
+  /** True when Notion refused the last failed save of the running entry for good (isRefusedEdit). */
+  detailsRefused: false,
   /** Configured extra fields the app can't show (missing in the schema or not writable). */
   extrasMissing: 0,
   extraValues: {},
@@ -1070,6 +1072,7 @@ export const useStore = create((set, get) => ({
    */
   _stopActivePage: async (manualEnd = null) => {
     const { timer, addToast } = get();
+    const epoch = accountEpoch;
     if (!timer.running) return true;
     if (!get().checkRequiredBeforeStop()) return false;
 
@@ -1128,8 +1131,11 @@ export const useStore = create((set, get) => ({
     }
 
     get()._markStopped(timer.notionPageId);
-    // Another entry (or another Notion account) took its place while the stop was being written.
-    if (get().timer.notionPageId !== timer.notionPageId) return false;
+    if (get().timer.notionPageId !== timer.notionPageId) {
+      // A refresh already saw the entry stopped and cleared it: stopped, as asked. Otherwise
+      // another entry (or another Notion account) took its place while the stop was being written.
+      return epoch === accountEpoch && !get().timer.running;
+    }
     clearInterval(get().timer.tickInterval);
     api.saveSettings({ activeTimer: null });
     api.setTimerRunning(false);
@@ -1633,8 +1639,10 @@ async function writeTimerDetails(set, get, asked, description, extraEdits) {
   const { timer } = asked;
   const epoch = accountEpoch;
   const isCurrent = () => epoch === accountEpoch && get().timer.notionPageId === timer.notionPageId;
-  if (!isCurrent()) return false;
-  const known = get();
+  if (epoch !== accountEpoch) return false;
+  // Switched to another timer while an earlier save was going out: the edit still belongs to the
+  // entry it was made on, and is compared with that entry's values, not with the new timer's.
+  const known = isCurrent() ? get() : asked;
   const pm = timer.propertyMap;
   const properties = {};
 
@@ -1665,6 +1673,7 @@ async function writeTimerDetails(set, get, asked, description, extraEdits) {
         if (isCurrent()) get()._showDeletedPageDialog(timer);
         return false;
       }
+      set({ detailsRefused: isRefusedEdit(msg) });
       get().addToast({ type: 'error', message: `${t('toastUpdateError')}: ${msg}` });
       return false;
     }

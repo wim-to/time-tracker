@@ -55,7 +55,7 @@ The two codebases share no code. They agree on Notion page shapes and the sync p
 | `NotionRepository` | `data/repository` | Passes the sign-in (`NotionSession`) to every call. Caches schemas, related pages and users for 60 s, and serves stale data when a refetch fails. |
 | `SettingsRepository` | `data/repository` | DataStore `notion_settings` for workspaces and the active timer (JSON via kotlinx.serialization) and display settings. The Notion sign-in is in EncryptedSharedPreferences. |
 | `NotionSession` | `data/repository` | Sign in with Notion and token renewal (same rules as Windows `notionAuth.cjs`); `AuthClient` (`data/api`) talks to the sign-in server |
-| `SettingsSyncer` | `data/repository` | Settings sync through the worker (`SyncClient` in `data/api`, rule in `SyncDecision`), shared by Settings and the timer refresh loop |
+| `SettingsSyncer` | `data/repository` | Settings sync through the worker (`SyncClient` in `data/api`, rules in `SyncDecision` and `SyncMerge`), shared by Settings and the timer refresh loop |
 | `TimerViewModel` / `SettingsViewModel` | `viewmodel` | All screen logic: start/stop, rounding, presets, running and recent lists, 60 s refresh |
 | `TimerForegroundService` | `service` | Ongoing notification with live elapsed time and a **Stop** action. Stops the entry in Notion itself, so it works with the app closed. |
 | `ShortcutHelper` | root | Up to 4 presets as dynamic launcher shortcuts; each icon is the app's clock with the dial in its workspace colour on white (`ShortcutIconColor`, darkened so the white hand stays readable), or the app icon when the workspace has no colour. Refreshed whenever workspaces are saved, synced or loaded |
@@ -147,6 +147,13 @@ Requests: [api.md](api.md#5-sign-in-server).
 - **A request belongs to its sign-in (Windows).** A call that is still under way when the user
   signs out or signs in again is never retried with the newer sign-in's token
   (`notionAuth.cjs`): it ends as "not signed in".
+- **Late changes stay with their account (Windows).** The page gets a number with its settings that
+  says which account they are from, and sends it back with every change (`accountData.cjs`,
+  `isCurrent`). A change made just before another account signed in is dropped instead of being
+  stored or synced as the new account's.
+- **Late answers stay with their account (Android).** Everything the timer screen does for an
+  account runs in one scope that ends at sign-out or an account switch, and settings sync pauses
+  while the switch replaces the data on the phone.
 - **Upgrade.** An API key saved by an older version is deleted on start; the user signs in once.
   Workspaces and presets are kept.
 
@@ -162,15 +169,21 @@ server copy and turns it off on that device.
 Every sync (at start, after signing in, every 60 seconds, after a settings change) fetches the
 server copy and applies one rule, shared by `src/lib/syncDecision.js` and `SyncDecision.kt`:
 
-- **Server newer** than the local `settingsUpdatedAt`: apply it (workspaces, theme, locale, date
-  and time format, link and archive toggles).
-- **Server empty:** push this device's settings, unless it has none at all (a new install never
-  wipes another device's settings with an empty list).
-- **Local edits not yet pushed** (`settingsUpdatedAt ≠ lastSyncedUpdatedAt`): push.
-- **Otherwise:** nothing.
+- **Only the server changed:** take its settings (workspaces, theme, locale, date and time format,
+  link and archive toggles). A device that never synced and has no workspaces always does this.
+- **Only this device changed** (`settingsUpdatedAt ≠ lastSyncedUpdatedAt`): push.
+- **Server empty:** push this device's settings, unless it has none at all.
+- **Both changed:** merge the two, keep the result here and push it (`mergeSettings` in
+  `syncDecision.js`, `SyncMerge.kt`). Each device keeps a copy of the settings as they were when it
+  was last in step with the server (`syncedSettings`, Android `synced_settings`), so the merge
+  knows who changed what: a change made on one side is kept, and only what both sides changed goes
+  to the newer one. Workspaces and presets are compared one by one. Something deleted on one side
+  stays deleted unless the other side changed it meanwhile.
 
-The server only accepts a push that is newer than what it has; otherwise it answers with its
-copy, which the app applies. It is last-writer-wins for the whole payload. The Notion sign-in
+A push says which server copy it was made on (`base`). If another device was faster, the server
+refuses with its own copy (409) and the app merges and tries again, at most four rounds per sync.
+Versions up to 1.12 don't send `base`; for them the newest push still wins. A change is always dated
+later than what it was made on, also on a device whose clock runs behind. The Notion sign-in
 and device-only settings (always on top, start with Windows, Android dynamic colour, sync on/off)
 are never synced. The Notion sync page of earlier versions is no longer read; its settings
 (`syncPageId`, …) are deleted on start.
@@ -207,6 +220,14 @@ Cloud Messaging (requests and message: [api.md](api.md#5-sign-in-server)).
   timer.
 - **Not guaranteed**: needs Google Play services, and a phone that was off or force-stopped
   catches up through the normal refresh when the app opens.
+
+### Saving the running entry
+
+Both apps send Notion only the fields that changed, one write at a time, so an edit made in Notion or
+on another device to a different field stays. Every way of stopping first saves what was typed and
+not saved yet; if that fails, the entry keeps running. A field Notion refuses for good (its property
+was renamed or removed) goes back to its old value, so it can't block Stop. Creating an entry is not
+repeated after a server error: Notion may already have made it.
 
 ## Patterns used
 
