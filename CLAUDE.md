@@ -22,7 +22,8 @@ time.
    If you touched `worker/`, run `cd worker && npm test`.
    Then push and make sure **all** CI jobs on the pull request are green ("Windows checks",
    "Windows build", "Android", "Worker"). On a `claude/` branch they skip lint and the
-   tests, so the runs above are the only ones before the merge; they run again on `main` afterwards. Only CI can build and install the Windows installer; a Linux
+   tests, so **the runs above are the only test and lint runs before the merge**; they run again on `main` afterwards. A newer merge cancels the older run on `main`, so merges
+   don't need to wait for each other. Only CI can build and install the Windows installer; a Linux
    session cannot.
    **Android emulator tests** (the Android app on an emulator, `docs/testing.md`) run only when started.
    Start them on the branch (`gh api -X POST repos/{owner}/{repo}/actions/workflows/emulator.yml/dispatches -f ref=<branch>`)
@@ -167,3 +168,6 @@ A choice made for this app (a look, a component, a rule) applies to this app onl
 
 Actions → Release → Run workflow on `main` → choose `patch`, `minor` or `major`. One release
 holds both the Windows installer and the Android APK. See `docs/installation.md`.
+
+Start it only once CI on the newest commit of `main` is green: the release checks that once and
+stops within a minute (it doesn't wait) while CI is still running.
