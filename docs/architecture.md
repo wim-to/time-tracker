@@ -225,8 +225,10 @@ Cloud Messaging (requests and message: [api.md](api.md#5-sign-in-server)).
 
 Both apps send Notion only the fields that changed, one write at a time, so an edit made in Notion or
 on another device to a different field stays. Every way of stopping first saves what was typed and
-not saved yet; if that fails, the entry keeps running. A field Notion refuses for good (its property
-was renamed or removed) goes back to its old value, so it can't block Stop. Creating an entry is not
+not saved yet; if that fails, the entry keeps running. When Notion refuses a property
+for good (it was renamed or removed there), the changed properties are written one by one so the
+others are kept, a refused field goes back to its old value, the field list is read again, and Stop
+goes on. Picking another running timer sends what was typed for the current one first. Creating an entry is not
 repeated after a server error: Notion may already have made it.
 
 ## Patterns used

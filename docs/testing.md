@@ -106,7 +106,7 @@ tar 8, which electron-builder does not accept yet). When the step fails: run `np
 
 ## What is covered
 
-All tests are unit tests. Windows: 251 tests across 27 files, among them:
+All tests are unit tests. Windows: 253 tests across 27 files, among them:
 
 | File | Covers |
 |---|---|

@@ -7,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import to.wim.timetracker.TimeTrackerApp
 import to.wim.timetracker.data.api.NotSignedInException
 import to.wim.timetracker.data.api.isPageDeletedError
-import to.wim.timetracker.data.api.isRefusedEdit
 import to.wim.timetracker.data.api.objOrNull
 import to.wim.timetracker.data.models.*
 import to.wim.timetracker.ShortcutHelper
@@ -116,7 +115,11 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /** Unsaved extra field [values] of the running entry [pageId]. */
-    data class UnsavedExtras(val pageId: String, val values: Map<String, String>)
+    data class UnsavedExtras(val pageId: String, val values: Map<String, String>) {
+        /** These edits minus the ones in [done] for entry [donePageId]; one changed again since stays. */
+        fun without(donePageId: String, done: Map<String, String>): UnsavedExtras =
+            if (donePageId != pageId) this else copy(values = values.filter { (name, value) -> done[name] != value })
+    }
 
     /** A preset being created ([presetId] null) or edited in the preset editor. */
     data class PresetEditor(
@@ -674,10 +677,19 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         descriptionDraft = pageId to text
     }
 
-    /** Drops edits that are saved or refused, except those changed again since. */
-    private fun forgetExtraEdits(done: Map<String, String>) = _uiState.update { state ->
-        val unsaved = state.unsavedExtras ?: return@update state
-        state.copy(unsavedExtras = unsaved.copy(values = unsaved.values.filter { (name, value) -> done[name] != value }))
+    /** Drops edits of [pageId] that are saved or refused, except those changed again since. */
+    private fun forgetExtraEdits(pageId: String, done: Map<String, String>) =
+        _uiState.update { it.copy(unsavedExtras = it.unsavedExtras?.without(pageId, done)) }
+
+    /** The description as it stands on screen, saved or not. */
+    private fun shownDescription(state: UiState, timer: ActiveTimer): String =
+        descriptionDraft?.takeIf { it.first == timer.notionPageId }?.second ?: state.description
+
+    /** Another entry is about to be shown: what was typed for the current one goes to Notion now. */
+    private fun saveEditsBeforeSwitchTo(nextPageId: String) {
+        val state = _uiState.value
+        val timer = state.activeTimer?.takeIf { it.notionPageId != nextPageId } ?: return
+        updateTimerDetails(shownDescription(state, timer), state.unsavedExtrasOf(timer.notionPageId))
     }
 
     fun quickSaveDescription(description: String) = updateTimerDetails(description, emptyMap())
@@ -693,7 +705,11 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                     loadRunningTimers()
                     loadRecentEntries()
                 }
-                SaveResult.Deleted -> showDeletedPage(description ?: timer.description)
+                // Only for the entry on screen: closing the dialog clears the running timer.
+                SaveResult.Deleted -> if (_uiState.value.activeTimer?.notionPageId == timer.notionPageId) {
+                    showDeletedPage(description ?: timer.description)
+                }
+                is SaveResult.Refused -> _uiState.update { it.copy(error = result.message) }
                 is SaveResult.Failed -> _uiState.update { it.copy(error = result.message) }
             }
         }
@@ -705,6 +721,8 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
     private sealed interface SaveResult {
         data class Saved(val wrote: Boolean) : SaveResult
         data object Deleted : SaveResult
+        /** Notion will never take one of the edits; the others are saved. Must not block a stop. */
+        data class Refused(val message: String) : SaveResult
         data class Failed(val message: String) : SaveResult
     }
 
@@ -728,28 +746,41 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
             val properties = TimerDetails.changes(
                 timer, state.extraFieldDefs, newDescription, extraEdits, emptyTitle = fallbackDescription(startMs, state.dateFormat),
             )
-            if (properties.isNotEmpty()) {
-                val written = writeEntry(pageId, properties)
-                written.exceptionOrNull()?.let { err ->
-                    if (isPageDeletedError(err.message)) return@withLock SaveResult.Deleted
-                    // Kept, a field Notion refuses for good would block every Stop: it goes back to its old value.
-                    if (isRefusedEdit(err.message)) forgetExtraEdits(extraEdits)
-                    return@withLock SaveResult.Failed(uiError(UiError.UPDATE_FAILED, err))
-                }
+            val outcome = if (properties.isEmpty()) null else TimerDetails.writeAccepted(properties) { writeEntry(pageId, it) }
+            val error = outcome?.error
+            val refused = outcome?.refused.orEmpty()
+            if (error != null && refused.isEmpty()) {
+                return@withLock if (isPageDeletedError(error.message)) SaveResult.Deleted
+                else SaveResult.Failed(uiError(UiError.UPDATE_FAILED, error))
             }
+            // A field Notion refuses for good goes back to its old value: kept, it would block every Stop.
+            val savedExtras = extraEdits - refused
+            val savedDescription = if (timer.propertyMap.timeEntryTitleProp in refused) timer.description else newDescription
             // Stopped or switched while the write was under way: its values must not come back.
             _uiState.update { now ->
                 val current = now.activeTimer?.takeIf { it.notionPageId == pageId } ?: return@update now
                 now.copy(
-                    activeTimer = current.copy(description = newDescription, extraValues = current.extraValues + extraEdits),
-                    description = newDescription,
-                    extraValues = now.extraValues + extraEdits,
+                    activeTimer = current.copy(description = savedDescription, extraValues = current.extraValues + savedExtras),
+                    description = savedDescription,
+                    extraValues = now.extraValues + savedExtras,
                 )
             }
-            forgetExtraEdits(extraEdits)
+            forgetExtraEdits(pageId, extraEdits)
             storeActiveTimer(pageId)
-            SaveResult.Saved(properties.isNotEmpty())
+            if (error == null) return@withLock SaveResult.Saved(properties.isNotEmpty())
+            accountScope.launch { reloadExtraFieldsAfterRefusal(pageId) }
+            SaveResult.Refused(uiError(UiError.UPDATE_FAILED, error))
         }
+
+    /** The database changed in Notion: a field that is gone must not stay required on screen. */
+    private suspend fun reloadExtraFieldsAfterRefusal(pageId: String) {
+        val state = _uiState.value
+        val timer = state.activeTimer?.takeIf { it.notionPageId == pageId } ?: return
+        val workspace = state.workspaces.firstOrNull { it.id == timer.workspaceId } ?: return
+        notionRepo.invalidateMetadataCache()
+        loadExtraFieldDefsAndWait(workspace)
+        refreshActiveTimerFieldsIfRunning()
+    }
 
     private suspend fun writeEntry(pageId: String, properties: Map<String, Any?>): Result<Unit> {
         entryWriteCount++
@@ -954,17 +985,20 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
             // The workspace's own settings say what is required here: the fields' details
             // from Notion may not have loaded yet, and without them nothing would count.
             val workspace = state.workspaces.firstOrNull { it.id == timer.workspaceId }
+            // Edits on screen that couldn't be saved yet count, and are saved with the stop.
+            val description = shownDescription(state, timer)
+            val extraEdits = state.unsavedExtrasOf(pageId)
             val blocked = StopRequirements.blockedReason(
                 descriptionRequired = workspace?.descriptionRequired == true,
-                description = state.description,
+                description = description,
                 requiredProps = workspace?.extraProps.orEmpty().filter { it.required }.map { it.propName },
-                extraValues = state.extraValues,
+                extraValues = state.extraValues + extraEdits,
             )
             if (blocked != null) {
                 _uiState.update { it.copy(stopError = blocked) }
                 return@launch
             }
-            stopTimer()
+            stopTimer(pendingDescription = description, pendingExtras = extraEdits)
         }
     }
 
@@ -997,6 +1031,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                 _uiState.update { it.copy(isStopping = false, stopError = saved.message) }
                 return@launch
             }
+            if (saved is SaveResult.Refused) _uiState.update { it.copy(error = saved.message) }
             when (val result = stopActivePage(manualEndMs)) {
                 is StopResult.Success -> {
                     val remainingRunning = _uiState.value.runningTimers.filter { it.pageId != stoppedPageId }
@@ -1044,7 +1079,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
             if (timer != null) {
                 // Same check as the Stop button: the entry keeps running, the new one isn't
                 // started, and the running view says what to fill in.
-                val description = descriptionDraft?.takeIf { it.first == timer.notionPageId }?.second ?: state.description
+                val description = shownDescription(state, timer)
                 val extraEdits = state.unsavedExtrasOf(timer.notionPageId)
                 val blocked = stopBlockedReason(state, timer, description.trim(), state.extraValues + extraEdits)
                 if (blocked != null) {
@@ -1058,6 +1093,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                     _uiState.update { it.copy(isStopping = false, stopError = saved.message) }
                     return@launch
                 }
+                if (saved is SaveResult.Refused) _uiState.update { it.copy(error = saved.message) }
             }
             val result = stopActivePage()
             _uiState.update { it.copy(isStopping = false) }
@@ -1176,6 +1212,11 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         if (recentlyStopped.containsKey(timer.notionPageId)) return
         val workspace = _uiState.value.workspaces.firstOrNull { it.id == timer.workspaceId } ?: return
         val startMs = RunningClock.withNewStart(timer, timer.rawStart)?.second ?: return
+        saveEditsBeforeSwitchTo(timer.notionPageId)
+        // The description was changed elsewhere: an older one kept here must not be sent later.
+        if (_uiState.value.activeTimer?.let { it.notionPageId == timer.notionPageId && it.description != timer.description } == true) {
+            descriptionDraft = null
+        }
         tickStartMs = startMs
         _uiState.update { state ->
             state.copy(
@@ -1190,6 +1231,9 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         startTicking(startMs)
         loadExtraFieldDefsAndWait(workspace)
+        // The message that brought this timer here has no extra fields; without them Stop would
+        // say that required fields are missing.
+        refreshActiveTimerFieldsIfRunning()
         loadRunningTimers()
     }
 
@@ -1375,6 +1419,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
     fun loadRunningTimer(rt: RunningTimerInfo) {
         val state = _uiState.value
         val workspace = state.workspaces.firstOrNull { it.id == rt.workspaceId } ?: return
+        saveEditsBeforeSwitchTo(rt.pageId)
 
         // If another timer was active in UI, put it back in the list (it still runs in Notion)
         val previouslyActive = if (state.running && state.activeTimer != null) {

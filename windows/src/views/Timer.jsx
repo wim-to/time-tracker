@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useStore, fetchExtraFieldDefs, setPendingEditsFlusher, setPendingEditsReader } from '../store/useStore.js';
+import { useStore, fetchExtraFieldDefs, setPendingEditsFlusher, setPendingEditsReader, setPendingEditsSender } from '../store/useStore.js';
 import { formatHHMM, formatElapsed, formatDateStr, formatTimeStr, parseTimeStr, addDays } from '../lib/format.js';
 import { t } from '../lib/i18n.js';
 import { buildPropertyValue, emptyValueFor, inputValuesFor } from '../lib/notionValues.js';
@@ -557,7 +557,7 @@ function RunningView({
   };
 
   useEffect(() => {
-    // Switching to another running timer: drop the old timer's pending edits.
+    // Another timer is shown (the old one's edits were sent when it was picked): start from its values.
     cancelPendingExtras();
     cancelPendingDescription();
     setLocalDesc(description);
@@ -606,7 +606,8 @@ function RunningView({
         // If the edits couldn't be written (a toast says why), the entry stays
         // running: stopping anyway closed it with the old values and the
         // edits were gone. Stop again once they can be saved.
-        if (!(await saveDetails(desc, pendingExtras))) return false;
+        // An edit Notion will never take must not keep the entry running for good.
+        if (!(await saveDetails(desc, pendingExtras))) return useStore.getState().detailsRefused;
       }
       return true;
     } finally {
@@ -617,14 +618,25 @@ function RunningView({
 
   // The other ways of stopping (the tray's "Stop timer", "Stop and start new") go through the
   // store, which asks this view to save its unsaved edits first.
+  // Switching to another timer: the edits go out for this one, without holding up the switch.
+  const sendPendingEdits = () => {
+    cancelPendingDescription();
+    const pending = cancelPendingExtras();
+    const desc = localDescRef.current;
+    if (pending || desc.trim() !== useStore.getState().description.trim()) saveDetails(desc, pending);
+  };
+  const sendPendingEditsRef = useRef(sendPendingEdits);
+  sendPendingEditsRef.current = sendPendingEdits;
   const flushPendingEditsRef = useRef(flushPendingEdits);
   flushPendingEditsRef.current = flushPendingEdits;
   useEffect(() => {
     setPendingEditsFlusher(() => flushPendingEditsRef.current());
+    setPendingEditsSender(() => sendPendingEditsRef.current());
     // What is on screen, for the store's required-field check before stopping.
     setPendingEditsReader(() => ({ description: localDescRef.current, extraValues: localExtrasRef.current }));
     return () => {
       setPendingEditsFlusher(null);
+      setPendingEditsSender(null);
       setPendingEditsReader(null);
     };
   }, []);

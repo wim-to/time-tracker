@@ -12,6 +12,6 @@
 
 | Check | Before | After |
 | --- | --- | --- |
-| Windows `npm run check` | pass, 208 tests | pass, 251 tests |
+| Windows `npm run check` | pass, 208 tests | pass, 253 tests |
 | Worker `npm test` | pass, 36 tests | pass, 39 tests |
-| Android `testDebugUnitTest lintDebug` | pass, 111 tests | pass, 150 tests |
+| Android `testDebugUnitTest lintDebug` | pass, 111 tests | pass, 153 tests |

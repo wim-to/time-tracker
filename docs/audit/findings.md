@@ -124,6 +124,12 @@ Focus: settings sync, damaged data, and one account's or device's data reaching 
 | R2-16 | A field Notion refuses blocked every way of stopping | both | Medium | FIXED (review) |
 | R2-17 | An expired sign-in left a timer notification whose Stop could not work | Android | Low | FIXED (review) |
 | R2-18 | Without a connection both apps showed technical English text in every language | visual | Medium | FIXED |
+| R2-19 | A description or required field Notion refuses (renamed there) kept a timer from ever being stopped, and took valid edits in the same save with it | functional | High | FIXED |
+| R2-20 | Edits typed just before switching to another running timer were dropped | functional | Medium | FIXED |
+| R2-21 | Android: a finished save for one timer could drop an unsaved edit of another | functional | Medium | FIXED |
+| R2-22 | Android: a timer switched to on Windows showed empty fields and refused Stop | functional | Medium | FIXED |
+| R2-23 | Android: a late "page deleted" answer for one timer could clear another running one | functional | Low | FIXED |
+| R2-24 | Android: Stop in the notification ignored edits that weren't saved yet | functional | Low | FIXED |
 
 Earlier findings: TT-6, TT-7, TT-9, TT-10, TT-11, TT-12 and TT-14 are now FIXED. TT-13 is WON'T FIX: it can only cancel a sign-in that is then started again, and the code exchange stays protected by PKCE. TT-15, TT-16 (a running entry with only a date can't be timed) and TT-17 stay OPEN, Low.
 

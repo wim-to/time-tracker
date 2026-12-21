@@ -159,6 +159,14 @@ export function setPendingEditsFlusher(flusher) {
 // ({ description, extraValues }), so the required-field check before stopping looks at what
 // is on screen, not at what was last saved.
 let pendingEditsReader = null;
+
+// And one that sends its unsaved edits off without waiting, for a switch to another timer.
+let pendingEditsSender = null;
+/** Registers (or, with null, removes) the function that sends the timer view's unsaved edits at once. */
+export function setPendingEditsSender(sender) {
+  pendingEditsSender = typeof sender === 'function' ? sender : null;
+}
+
 /** Registers (or, with null, removes) the function that returns the timer view's unsaved values. */
 export function setPendingEditsReader(reader) {
   pendingEditsReader = typeof reader === 'function' ? reader : null;
@@ -1321,6 +1329,8 @@ export const useStore = create((set, get) => ({
 
   loadRunningTimer: async (rt) => {
     const state = get();
+    // What was typed for the timer now on screen still goes to that entry.
+    if (state.timer.running && state.timer.notionPageId !== rt.pageId) pendingEditsSender?.();
     // Only switch workspace when actually needed; this avoids resetting extraFieldDefs/extraValues
     const epoch = accountEpoch;
     if (state.selectedWorkspaceId !== rt.workspaceId) {
@@ -1640,6 +1650,7 @@ async function writeTimerDetails(set, get, asked, description, extraEdits) {
   const epoch = accountEpoch;
   const isCurrent = () => epoch === accountEpoch && get().timer.notionPageId === timer.notionPageId;
   if (epoch !== accountEpoch) return false;
+  set({ detailsRefused: false });
   // Switched to another timer while an earlier save was going out: the edit still belongs to the
   // entry it was made on, and is compared with that entry's values, not with the new timer's.
   const known = isCurrent() ? get() : asked;
@@ -1664,27 +1675,31 @@ async function writeTimerDetails(set, get, asked, description, extraEdits) {
     if (value) properties[def.name] = value;
   }
 
+  let refused = [];
   if (Object.keys(properties).length > 0) {
-    try {
-      await api.updatePage(timer.notionPageId, properties);
-    } catch (err) {
-      const msg = errorMessage(err);
+    const outcome = await writeAccepted(timer.notionPageId, properties);
+    refused = outcome.refused;
+    if (outcome.error) {
+      const msg = errorMessage(outcome.error);
       if (isPageDeletedError(msg)) {
         if (isCurrent()) get()._showDeletedPageDialog(timer);
         return false;
       }
-      set({ detailsRefused: isRefusedEdit(msg) });
       get().addToast({ type: 'error', message: `${t('toastUpdateError')}: ${msg}` });
-      return false;
+      if (!refused.length) return false;
+      set({ detailsRefused: true });
     }
   }
 
   // The timer may have been stopped or switched while the write was in
   // flight; don't put its values back into the (now idle/other) form.
-  if (!isCurrent()) return true;
+  if (!isCurrent()) return !refused.length;
 
-  const extraValues = { ...get().extraValues, ...extraEdits };
-  set({ description: newDescription, extraValues });
+  // A refused field keeps the value the entry has.
+  const savedEdits = Object.fromEntries(Object.entries(extraEdits).filter(([name]) => !refused.includes(name)));
+  const savedDescription = refused.includes(pm?.timeEntryTitleProp) ? get().description : newDescription;
+  const extraValues = { ...get().extraValues, ...savedEdits };
+  set({ description: savedDescription, extraValues });
   const { timer: current, selectedProjectId } = get();
   api.saveSettings({
     activeTimer: {
@@ -1694,7 +1709,7 @@ async function writeTimerDetails(set, get, asked, description, extraEdits) {
       workspaceId: current.workspaceId,
       projectId: selectedProjectId,
       projectName: '',
-      description: newDescription,
+      description: savedDescription,
       propertyMap: pm,
       extraValues,
     },
@@ -1703,7 +1718,33 @@ async function writeTimerDetails(set, get, asked, description, extraEdits) {
   // Refresh to ensure consistency
   get().loadRunningTimers();
   get().loadRecentEntries();
-  return true;
+  if (!refused.length) return true;
+  // The database changed in Notion: a field that is gone must not stay required on screen.
+  const workspace = get().workspaces.find((w) => w.id === current.workspaceId);
+  if (workspace) await get().loadExtraFields(workspace, { extraValues });
+  return false;
+}
+
+/**
+ * Writes `properties`. Notion rejects the whole request when it refuses one of them (renamed or
+ * removed there), so they are then written one by one and the rest is kept. `refused` is empty
+ * when the write failed for another reason and may be tried again. Same as Android's TimerDetails.
+ */
+async function writeAccepted(pageId, properties) {
+  const write = (props) => api.updatePage(pageId, props).then(() => null, (err) => err);
+  let error = await write(properties);
+  if (!error || !isRefusedEdit(errorMessage(error))) return { refused: [], error };
+  const names = Object.keys(properties);
+  if (names.length === 1) return { refused: names, error };
+  const refused = [];
+  for (const name of names) {
+    const failure = await write({ [name]: properties[name] });
+    if (!failure) continue;
+    if (!isRefusedEdit(errorMessage(failure))) return { refused: [], error: failure };
+    refused.push(name);
+    error = failure;
+  }
+  return { refused, error: refused.length ? error : null };
 }
 
 /** Resolves once the selected workspace's extra-field definitions are loaded. */

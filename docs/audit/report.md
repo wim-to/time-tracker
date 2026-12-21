@@ -1,6 +1,6 @@
 Full audit of Time Tracker, 2026-12-04. Areas: functional bugs, visual bugs, architecture, account and data security.
 
-A second round on 2026-12-21 looked at sync, data corruption and account separation: 18 more findings, all fixed. They are listed at the end of `docs/audit/findings.md`.
+A second round on 2026-12-21 looked at sync, data corruption and account separation: 24 more findings, all fixed. They are listed at the end of `docs/audit/findings.md`.
 
 # Counts
 

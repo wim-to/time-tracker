@@ -942,3 +942,48 @@ test('a field Notion refuses for good is marked, a failed connection is not', as
   assert.equal(await useStore.getState().updateTimerDetails('A', {}), false);
   assert.equal(useStore.getState().detailsRefused, false);
 });
+
+test('a field Notion refuses does not take the others with it, and stops being asked for', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api, log } = quietApi();
+  stillRunningInNotion(api);
+  await settled();
+  const update = api.updatePage;
+  api.updatePage = async (id, properties) => {
+    if ('Client' in properties) throw new Error('Client is not a property that exists.');
+    return update(id, properties);
+  };
+  // Client was renamed in Notion, so the database no longer has it.
+  api.getDatabaseSchema = async () => ({ People: { type: 'rich_text' } });
+  const state = runningState({ extraFieldDefs: [{ name: 'Client', type: 'rich_text', options: [], required: true }, { name: 'People', type: 'rich_text', options: [] }], extraValues: { Client: '', People: '' } });
+  state.workspaces[0].extraProps = [{ propName: 'Client', required: true }, { propName: 'People' }];
+  useStore.setState(state);
+  assert.equal(await useStore.getState().updateTimerDetails('Saved', { Client: 'Acme', People: 'Ann' }), false);
+  assert.equal(useStore.getState().detailsRefused, true);
+  assert.deepEqual(log.updated.map((u) => Object.keys(u.properties)), [['People']]);
+  assert.equal(useStore.getState().extraValues.People, 'Ann');
+  assert.equal(useStore.getState().extraValues.Client, '');
+  assert.deepEqual(useStore.getState().extraFieldDefs.map((d) => d.name), ['People']);
+});
+
+test('picking another timer first sends the edits typed for the one on screen', async () => {
+  const { useStore, setPendingEditsSender } = await import('./useStore.js');
+  const { api, log } = quietApi();
+  stillRunningInNotion(api);
+  await settled();
+  useStore.setState(runningState());
+  setPendingEditsSender(() => { useStore.getState().updateTimerDetails('Saved', { Client: 'Typed' }); });
+  try {
+    await useStore.getState().loadRunningTimer({ pageId: 'p2', title: 'B', startISO: '2026-12-04T08:00:00.000Z', workspaceId: 'ws1', propertyMap: {} });
+    await settled();
+    assert.deepEqual(log.updated.map((u) => u.pageId), ['p1']);
+    assert.equal(useStore.getState().timer.notionPageId, 'p2');
+    // The same timer again: nothing to hand over.
+    await useStore.getState().loadRunningTimer({ pageId: 'p2', title: 'B', startISO: '2026-12-04T08:00:00.000Z', workspaceId: 'ws1', propertyMap: {} });
+    assert.equal(log.updated.length, 1);
+  } finally {
+    setPendingEditsSender(null);
+    clearInterval(useStore.getState().timer.tickInterval);
+    useStore.setState({ timer: { running: false, notionPageId: null } });
+  }
+});

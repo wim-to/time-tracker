@@ -1,5 +1,6 @@
 package to.wim.timetracker.viewmodel
 
+import to.wim.timetracker.data.api.isRefusedEdit
 import to.wim.timetracker.data.models.ActiveTimer
 import to.wim.timetracker.data.models.ExtraFieldDef
 import to.wim.timetracker.data.models.NotionValues
@@ -33,5 +34,28 @@ object TimerDetails {
             (NotionValues.build(def.type, edited) ?: NotionValues.empty(def.type).takeIf { edited.isBlank() })
                 ?.let { put(def.propName, it) }
         }
+    }
+
+    /** How a write went: the properties Notion refuses for good, and why it failed, if it did. */
+    data class WriteOutcome(val refused: Set<String>, val error: Throwable?)
+
+    /**
+     * Writes [properties] with [write]. Notion rejects the whole request when it refuses one of
+     * them (renamed or removed there), so they are then written one by one: the rest is kept.
+     * [WriteOutcome.refused] is empty when the write failed for another reason and may be tried again.
+     */
+    suspend fun writeAccepted(properties: Map<String, Any?>, write: suspend (Map<String, Any?>) -> Result<Unit>): WriteOutcome {
+        val error = write(properties).exceptionOrNull() ?: return WriteOutcome(emptySet(), null)
+        if (!isRefusedEdit(error.message)) return WriteOutcome(emptySet(), error)
+        if (properties.size == 1) return WriteOutcome(properties.keys.toSet(), error)
+        val refused = mutableSetOf<String>()
+        var reason = error
+        for ((name, value) in properties) {
+            val failure = write(mapOf(name to value)).exceptionOrNull() ?: continue
+            if (!isRefusedEdit(failure.message)) return WriteOutcome(emptySet(), failure)
+            refused += name
+            reason = failure
+        }
+        return WriteOutcome(refused, reason.takeIf { refused.isNotEmpty() })
     }
 }
