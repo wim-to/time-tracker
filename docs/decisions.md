@@ -1,5 +1,15 @@
 # Technical decisions
 
+## 2026-12-21: Lint and tests run once, not three times
+
+Claude Code sessions run lint and the unit tests themselves before they push (CLAUDE.md,
+"Workflow"), so CI on their pull requests (`claude/` branches) skips those steps and only builds,
+smoke-tests the installer and APKs and audits the dependencies. Every push to `main` and every
+other pull request (Dependabot) still runs everything. The release workflow no longer runs lint and
+tests again: it publishes only a commit whose CI run on `main` passed, and waits for that run while
+it is still going. The owner chose this to stop running the same checks in the Claude session, on
+the pull request and again for the release.
+
 ## 2026-12-06: Updates come from the repository's new address
 
 The repository moved to `wim-to/time-tracker` (it was `wimvdon/time-tracker`). The Windows app's
