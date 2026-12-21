@@ -3,8 +3,11 @@
 // Notion page that the apps used before.
 //
 //  GET    /settings  → { payload } (payload is null when nothing is stored yet)
-//  PUT    /settings  { payload } → { accepted: true, payload } or, when the stored copy is as new or
-//                    newer, 409 { accepted: false, payload: <stored> } so the app takes that instead
+//  PUT    /settings  { payload, base } → { accepted: true, payload } or, when the stored copy is as
+//                    new or newer, 409 { accepted: false, payload: <stored> }. `base` is the
+//                    updatedAt of the stored copy the app's edits were made on (null: none). When
+//                    another copy is stored by now, that is a 409 too, whatever the dates say, and
+//                    the app merges the two. Older app versions don't send it.
 //  DELETE /settings  → { deleted: true }
 //
 // Every request carries the app's Notion token (Authorization: Bearer). The worker asks Notion
@@ -111,7 +114,9 @@ export async function settingsOperation(storage, method, body, now = Date.now())
     // before this check gives way to the next push.
     if (isFromTheFuture(payload.updatedAt, now)) return json(400, { error: 'clock_ahead' });
     const stored = await storage.get(STORAGE_KEY);
-    if (stored && !isFromTheFuture(stored.updatedAt, now) && stored.updatedAt >= payload.updatedAt) {
+    const base = body.base;
+    const changedSince = base !== undefined && stored?.updatedAt !== base;
+    if (stored && !isFromTheFuture(stored.updatedAt, now) && (changedSince || stored.updatedAt >= payload.updatedAt)) {
       return json(409, { accepted: false, payload: stored });
     }
     await storage.put(STORAGE_KEY, payload);

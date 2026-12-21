@@ -451,7 +451,6 @@ function RunningView({
   const description = useStore((s) => s.description);
   const extraFieldDefs = useStore((s) => s.extraFieldDefs);
   const extraValues = useStore((s) => s.extraValues);
-  const selectedProjectId = useStore((s) => s.selectedProjectId);
   const updateTimerDetails = useStore((s) => s.updateTimerDetails);
   const stopTimer = useStore((s) => s.stopTimer);
   const checkRequiredBeforeStop = useStore((s) => s.checkRequiredBeforeStop);
@@ -504,8 +503,18 @@ function RunningView({
 
   const saveDescription = (desc) => {
     cancelPendingDescription();
-    const pending = cancelPendingExtras();
-    descSaveRef.current = updateTimerDetails(selectedProjectId, desc, pending || localExtrasRef.current);
+    descSaveRef.current = saveDetails(desc, cancelPendingExtras());
+  };
+
+  // Writes the description and the edited fields. Fields that couldn't be written stay pending,
+  // so the next save or Stop tries again and a refresh doesn't show the old value.
+  const saveDetails = async (desc, edits) => {
+    const pageId = timer.notionPageId;
+    const saved = await updateTimerDetails(desc, edits || {});
+    if (!saved && edits && useStore.getState().timer.notionPageId === pageId) {
+      pendingExtrasRef.current = { ...edits, ...pendingExtrasRef.current };
+    }
+    return saved;
   };
 
   // The description is saved by itself a moment after the user stops typing (same rule and
@@ -529,12 +538,12 @@ function RunningView({
     return pending;
   };
 
-  const scheduleExtrasSave = (newExtras) => {
+  const scheduleExtrasSave = (name, value) => {
     clearTimeout(extrasTimeoutRef.current);
-    pendingExtrasRef.current = newExtras;
+    pendingExtrasRef.current = { ...pendingExtrasRef.current, [name]: value };
     extrasTimeoutRef.current = setTimeout(() => {
       const pending = cancelPendingExtras();
-      if (pending) updateTimerDetails(selectedProjectId, localDescRef.current, pending);
+      if (pending) saveDetails(localDescRef.current, pending);
     }, 600);
   };
 
@@ -554,8 +563,7 @@ function RunningView({
   // Extra field values (e.g. connected project) can arrive asynchronously
   // shortly after a running timer is loaded; re-sync the draft once they do.
   useEffect(() => {
-    if (pendingExtrasRef.current) return;
-    setLocalExtras({ ...extraValues });
+    setLocalExtras({ ...extraValues, ...pendingExtrasRef.current });
   }, [extraValues]);
 
   const commitStart = async () => {
@@ -589,12 +597,7 @@ function RunningView({
         // If the edits couldn't be written (a toast says why), the entry stays
         // running: stopping anyway closed it with the old values and the
         // edits were gone. Stop again once they can be saved.
-        const saved = await updateTimerDetails(selectedProjectId, desc, pendingExtras || localExtrasRef.current);
-        if (!saved) {
-          // Keep them pending, so the next Stop tries to write them again.
-          if (pendingExtras) pendingExtrasRef.current = pendingExtras;
-          return false;
-        }
+        if (!(await saveDetails(desc, pendingExtras))) return false;
       }
       return true;
     } finally {
@@ -680,7 +683,7 @@ function RunningView({
               onChange={(value) => {
                 const newExtras = { ...localExtras, [def.name]: value };
                 setLocalExtras(newExtras);
-                scheduleExtrasSave(newExtras);
+                scheduleExtrasSave(def.name, value);
               }}
             />
           ))}

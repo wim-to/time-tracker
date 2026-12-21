@@ -37,7 +37,10 @@ function timerChange(previous, next) {
   return { event: 'active', timer, previousPageId };
 }
 
-function createTimerPush({ auth, enabled, serverUrl = AUTH_SERVER_URL, fetchImpl = (...args) => fetch(...args) }) {
+/** How long the server may take: a push that hangs would hold up every one after it. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
+function createTimerPush({ auth, enabled, serverUrl = AUTH_SERVER_URL, fetchImpl = (...args) => fetch(...args), timeoutMs = REQUEST_TIMEOUT_MS }) {
   async function post(change, firstToken) {
     let token = firstToken;
     if (!token) return false;
@@ -46,6 +49,7 @@ function createTimerPush({ auth, enabled, serverUrl = AUTH_SERVER_URL, fetchImpl
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(change),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (response.status === 401 && !renewed) {
         token = await auth.refresh(token);

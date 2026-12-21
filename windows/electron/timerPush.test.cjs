@@ -165,3 +165,19 @@ test('a change still waiting when another account signs in goes out with its own
     { auth: 'Bearer account-a', event: 'stopped' },
   ]);
 });
+
+test('a push that never gets an answer does not hold up the next one', async () => {
+  const sent = [];
+  const fetchImpl = (_url, { body, signal }) => {
+    sent.push(JSON.parse(body).event);
+    if (sent.length > 1) return Promise.resolve(new Response('{}', { status: 200 }));
+    return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  };
+  const keepAlive = setTimeout(() => {}, 1000);
+  const push = createTimerPush({ auth: { token: () => 't' }, enabled: () => true, serverUrl: SERVER, fetchImpl, timeoutMs: 10 });
+  const first = push.send(timerChange(null, active()));
+  assert.equal(await push.send(timerChange(active(), null)), true);
+  assert.equal(await first, false);
+  assert.deepEqual(sent, ['active', 'stopped']);
+  clearTimeout(keepAlive);
+});

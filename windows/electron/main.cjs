@@ -1,4 +1,5 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, nativeTheme, net, protocol, safeStorage, screen, shell, systemPreferences } = require('electron');
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
@@ -11,6 +12,7 @@ const { createAccountData, PROTECTED_FIELDS: ACCOUNT_FIELDS } = require('./accou
 const { createSettingsSync, isSyncPayload } = require('./settingsSync.cjs');
 const { createTimerPush, timerChange } = require('./timerPush.cjs');
 const { APP_ORIGIN, APP_SCHEME, resolveBundlePath } = require('./bundlePath.cjs');
+const { openSettings } = require('./settingsFile.cjs');
 const { resolveDataFolder } = require('./dataFolder.cjs');
 const { updatesEnabled, createUpdater } = require('./updater.cjs');
 const valid = require('./ipcValidation.cjs');
@@ -24,7 +26,7 @@ notion.setBaseUrl(notionBaseUrl({ isPackaged: app.isPackaged, env: process.env }
 // Before anything reads or writes the settings folder: carry over the folder from when the
 // app was called "Time Tracker for Notion" (dataFolder.cjs).
 {
-  const dataFolder = resolveDataFolder({ appData: app.getPath('appData'), appName: app.getName(), fs: require('fs') });
+  const dataFolder = resolveDataFolder({ appData: app.getPath('appData'), appName: app.getName(), fs });
   if (dataFolder !== app.getPath('userData')) app.setPath('userData', dataFolder);
 }
 
@@ -108,7 +110,7 @@ function makeColoredTrayIcon(hexColor) {
 // encryptionKey obfuscates the config file at rest (it is not a hard security
 // boundary: anyone with access to this source can derive it). The Notion sign-in itself is
 // additionally encrypted with Windows' DPAPI, see notionTokens.cjs.
-const store = new Store({
+const openStore = () => new Store({
   encryptionKey: 'notion-timer-local-config-v1',
   defaults: {
     alwaysOnTop: true,
@@ -121,6 +123,12 @@ const store = new Store({
     settingsUpdatedAt: null,
     lastSyncedUpdatedAt: null,
   },
+});
+const store = openSettings({
+  open: openStore,
+  file: path.join(app.getPath('userData'), 'config.json'),
+  fs,
+  log: (message) => console.warn(message),
 });
 
 // The Notion sign-in, encrypted at rest (see notionTokens.cjs). Only notionSession reads it;
@@ -142,6 +150,9 @@ const notionSession = createNotionSession({
   // those are set aside and this account gets its own (accountData.cjs). Asking Notion can fail;
   // the sign-in then fails too, rather than going on with settings that may be someone else's.
   beforeSignIn: async (session) => {
+    // From before accounts were recorded, with someone else's sign-in still on this PC: note
+    // whose the settings are now, or the new account would be taken for their owner.
+    await recordAccountOfSettings();
     const key = await notion.accountKey(session.accessToken, session.workspaceId);
     if (accountData.signedInAs(key) !== 'switched') return;
     accountSwitched = true;
@@ -416,15 +427,19 @@ function applyPresetById(presetId) {
 // ---- IPC handlers ----
 
 // The renderer never sees the Notion sign-in, only whether there is one (auth:get).
-handle('store:get', () => settingsForRenderer());
+handle('store:get', () => ({ settings: settingsForRenderer(), version: accountData.version() }));
 
-handle('store:set', (_event, data) => {
+handle('store:set', (_event, data, version) => {
   valid.plainObject(data, 'settings');
   const previousTimer = store.get('activeTimer');
+  const sameAccount = accountData.isCurrent(version);
   for (const [key, value] of Object.entries(data)) {
     if (!valid.isWritableSettingsKey(key, PROTECTED_SETTINGS)) {
       // Only notionTokens may write the sign-in and only accountData whose the settings are,
       // also not through "field.inner" keys.
+      continue;
+    } else if (!sameAccount && accountData.isAccountBound(key)) {
+      // Made while another Notion account was signed in; this isn't the new account's.
       continue;
     } else if (value === undefined) {
       // undefined means "remove this key", used by schema migrations
@@ -433,7 +448,7 @@ handle('store:set', (_event, data) => {
       store.set(key, value);
     }
   }
-  if ('activeTimer' in data) timerPush.send(timerChange(previousTimer, store.get('activeTimer')));
+  if (sameAccount && 'activeTimer' in data) timerPush.send(timerChange(previousTimer, store.get('activeTimer')));
   return settingsForRenderer();
 });
 
@@ -500,11 +515,16 @@ handle('notion:getPageProperties', (_event, pageId) =>
 
 // Settings sync with the sign-in server (settingsSync.cjs). The renderer decides pull or push.
 handle('sync:get', () => settingsSync.get());
-handle('sync:put', (_event, payload) => {
+handle('sync:put', (_event, payload, base, version) => {
+  if (!accountData.isCurrent(version)) throw new Error('These settings belong to another Notion account');
   if (!isSyncPayload(payload)) throw new Error('Invalid settings payload');
-  return settingsSync.put(payload);
+  if (base != null && typeof base !== 'string') throw new Error('Invalid settings payload');
+  return settingsSync.put(payload, base);
 });
-handle('sync:delete', () => settingsSync.remove());
+handle('sync:delete', (_event, version) => {
+  if (!accountData.isCurrent(version)) throw new Error('These settings belong to another Notion account');
+  return settingsSync.remove();
+});
 
 // Only web links (Notion page URLs), never file:// or other protocol handlers.
 handle('shell:openExternal', (_event, url) => {

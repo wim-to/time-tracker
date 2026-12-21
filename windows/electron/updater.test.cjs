@@ -19,6 +19,9 @@ const noTimers = { setTimeout: () => {}, setInterval: () => {} };
 test('only the installed real Windows app updates itself', () => {
   assert.equal(updatesEnabled({ isPackaged: true, name: 'time-tracker', platform: 'win32' }), true);
   assert.equal(updatesEnabled({ isPackaged: true, name: 'time-tracker-dev', platform: 'win32' }), false);
+  // The name Electron gives the installed Dev build.
+  assert.equal(updatesEnabled({ isPackaged: true, name: 'Time Tracker Dev', platform: 'win32' }), false);
+  assert.equal(updatesEnabled({ isPackaged: true, name: 'Time Tracker', platform: 'win32' }), true);
   assert.equal(updatesEnabled({ isPackaged: false, name: 'time-tracker', platform: 'win32' }), false);
   assert.equal(updatesEnabled({ isPackaged: true, name: 'time-tracker', platform: 'linux' }), false);
 });

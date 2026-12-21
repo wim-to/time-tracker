@@ -125,3 +125,28 @@ test('the renderer never gets the other accounts\' settings, and may not write t
   assert.deepEqual(view.workspaces, []);
   assert.deepEqual(PROTECTED_FIELDS, ['dataAccount', 'otherAccountsData']);
 });
+
+test('what the first account was last in step with is not the next account\'s', () => {
+  const synced = { updatedAt: '2026-11-30T10:00:00.000Z', workspaces: workSettings().workspaces };
+  const store = memoryStore({ ...workSettings(), syncedSettings: synced, dataAccount: WORK });
+  const accounts = createAccountData(store);
+  accounts.signedInAs(HOME);
+  assert.equal(store.data.syncedSettings, null);
+  accounts.signedInAs(WORK);
+  assert.deepEqual(store.data.syncedSettings, synced);
+});
+
+test('a change the UI made for the previous account is not taken as the new account\'s', () => {
+  const store = memoryStore({ ...workSettings(), dataAccount: WORK });
+  const accounts = createAccountData(store);
+  const seen = accounts.version();
+  assert.equal(accounts.isCurrent(seen), true);
+  accounts.signedInAs(WORK);
+  assert.equal(accounts.isCurrent(seen), true);
+  accounts.signedInAs(HOME);
+  assert.equal(accounts.isCurrent(seen), false);
+  assert.equal(accounts.isCurrent(undefined), false);
+  assert.equal(accounts.isCurrent(accounts.version()), true);
+  for (const key of ['workspaces', 'activeTimer', 'syncedSettings', 'settingsUpdatedAt', 'workspaces.0']) assert.equal(accounts.isAccountBound(key), true);
+  for (const key of ['theme', 'locale', 'alwaysOnTop']) assert.equal(accounts.isAccountBound(key), false);
+});

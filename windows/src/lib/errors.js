@@ -21,3 +21,11 @@ export function errorMessage(err) {
 export function isSignInCancelled(err) {
   return errorMessage(err) === SIGN_IN_CANCELLED;
 }
+
+/**
+ * True when Notion says the entry's page is gone (deleted, in the trash, or no longer shared).
+ * Looks for Notion's own wording, not for "404" anywhere: page ids and titles can contain that.
+ */
+export function isPageDeletedError(message) {
+  return /could not find page|page not found|object_not_found|\(HTTP 404\)|can't edit .*(archived|trash)/i.test(message || '');
+}

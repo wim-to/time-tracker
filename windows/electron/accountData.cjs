@@ -29,8 +29,11 @@ const EMPTY = {
   lastUsedWorkspaceId: null,
   settingsUpdatedAt: null,
   lastSyncedUpdatedAt: null,
+  // The settings as they were when this PC was last in step with the server (src/lib/syncDecision.js).
+  syncedSettings: null,
 };
 const KEPT_FIELDS = Object.keys(EMPTY);
+const ACCOUNT_BOUND_FIELDS = [...KEPT_FIELDS, 'activeTimer'];
 
 /**
  * The account a Notion sign-in belongs to, from Notion's answer to GET /v1/users/me.
@@ -45,6 +48,10 @@ function accountKeyFrom(me, fallbackWorkspaceId = null) {
 }
 
 function createAccountData(store) {
+  // Goes up when another account's settings are put in place. The UI hears about that a moment
+  // later; until then what it sends is still the previous account's (isCurrent).
+  let version = 1;
+
   const owner = () => {
     const value = store.get(OWNER_FIELD);
     return typeof value === 'string' && value ? value : null;
@@ -94,6 +101,7 @@ function createAccountData(store) {
     if (Object.keys(saved).length > 0) store.set(SAVED_FIELD, saved);
     else store.delete(SAVED_FIELD);
     store.set(OWNER_FIELD, key);
+    version += 1;
     return 'switched';
   }
 
@@ -104,7 +112,18 @@ function createAccountData(store) {
     return view;
   }
 
-  return { owner, adopt, signedInAs, forRenderer };
+  return {
+    owner,
+    adopt,
+    signedInAs,
+    forRenderer,
+    /** Which account's settings are in place, as a number to hand to the UI with them. */
+    version: () => version,
+    /** Whether something the UI sends with `seen` is about the account whose settings are in place. */
+    isCurrent: (seen) => seen === version,
+    /** Whether settings field `key` (also as "field.inner") belongs to an account, not to this PC. */
+    isAccountBound: (key) => ACCOUNT_BOUND_FIELDS.includes(String(key).split('.')[0]),
+  };
 }
 
 module.exports = { accountKeyFrom, createAccountData, PROTECTED_FIELDS, OWNER_FIELD, SAVED_FIELD };

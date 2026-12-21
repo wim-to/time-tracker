@@ -152,8 +152,11 @@ export async function notionToken(env, body, fetchImpl = fetch) {
   });
   const data = await response.json().catch(() => ({}));
   if (response.ok && data.access_token) return { status: 200, body: tokenResult(data) };
-  // 400 invalid_grant: the code was already used or the refresh token is no longer valid; the
-  // app has to sign in again. Anything else is Notion having trouble.
+  // 400 (invalid_grant): the code was already used or the refresh token is no longer valid; the
+  // app has to sign in again, and signs out. Everything else is not about this user's sign-in
+  // (rate limit, Notion down, this server's own client secret refused): 502, so the apps keep
+  // the sign-in and try again later.
   const error = typeof data.error === 'string' ? data.error : 'notion_error';
-  return { status: response.status >= 500 ? 502 : 400, body: { error } };
+  const refused = response.status === 400 && error !== 'invalid_client';
+  return { status: refused ? 400 : 502, body: { error } };
 }

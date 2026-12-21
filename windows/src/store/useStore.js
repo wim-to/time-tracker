@@ -3,11 +3,11 @@ import { computeStartTime, computeEndTime } from '../lib/rounding.js';
 import { startForStop } from '../lib/stopStart.js';
 import { toNotionDateTime, fallbackDescription, isFallbackDescription, addDays } from '../lib/format.js';
 import { t, setLocale } from '../lib/i18n.js';
-import { errorMessage, isSignInCancelled } from '../lib/errors.js';
+import { errorMessage, isPageDeletedError, isSignInCancelled } from '../lib/errors.js';
 import { withPresetTitles, needsPresetTitles } from '../lib/presets.js';
-import { syncDecision } from '../lib/syncDecision.js';
+import { isFarAhead, mergeSettings, nextStamp, sameSettings, syncDecision } from '../lib/syncDecision.js';
 import { countMissingExtraProps } from '../lib/schema.js';
-import { WRITABLE_EXTRA_TYPES, emptyValueFor, buildPropertyValue, parsePropertyValue, coerceInputValue } from '../lib/notionValues.js';
+import { WRITABLE_EXTRA_TYPES, emptyValueFor, buildPropertyValue, parsePropertyValue, coerceInputValue, isNotionHostedFile } from '../lib/notionValues.js';
 
 const api = window.notionAPI;
 
@@ -105,6 +105,7 @@ const emptyAccountState = () => ({
   workspaces: [],
   settingsUpdatedAt: null,
   lastSyncedUpdatedAt: null,
+  syncedSettings: null,
   syncing: false,
   syncError: null,
   selectedWorkspaceId: null,
@@ -128,6 +129,13 @@ const emptyAccountState = () => ({
   isStarting: false,
   isStopping: false,
 });
+
+/** How long after a settings change it is synced, so a few changes in a row go out together. */
+const SYNC_AFTER_CHANGE_MS = 2000;
+let changeSyncTimer = null;
+
+// Writes of the running entry's details go out one at a time, so an earlier value never lands last.
+let detailsSave = Promise.resolve();
 
 let toastSeq = 0;
 // React StrictMode deliberately runs mount effects twice in development. Keep
@@ -215,6 +223,8 @@ export const useStore = create((set, get) => ({
   syncEnabled: true,
   settingsUpdatedAt: null,
   lastSyncedUpdatedAt: null,
+  /** The settings as they were when this device was last in step with the server (mergeSettings). */
+  syncedSettings: null,
   syncing: false,
   syncError: null,
 
@@ -348,6 +358,7 @@ export const useStore = create((set, get) => ({
         syncPageTitle: undefined,
         syncPageUrl: undefined,
         lastSyncedUpdatedAt: undefined,
+        syncedSettings: undefined,
       });
     }
 
@@ -369,6 +380,7 @@ export const useStore = create((set, get) => ({
       syncEnabled: settings.syncEnabled !== false,
       settingsUpdatedAt: settings.settingsUpdatedAt || null,
       lastSyncedUpdatedAt: oldSyncPage ? null : settings.lastSyncedUpdatedAt || null,
+      syncedSettings: oldSyncPage ? null : settings.syncedSettings || null,
     });
 
     if (!notionAccount || !workspaces.length) {
@@ -486,6 +498,7 @@ export const useStore = create((set, get) => ({
           workspaces,
           settingsUpdatedAt: settings.settingsUpdatedAt || null,
           lastSyncedUpdatedAt: settings.lastSyncedUpdatedAt || null,
+          syncedSettings: settings.syncedSettings || null,
           view: workspaces.length ? get().view : 'settings',
         });
         // The tray menu lists the presets.
@@ -510,57 +523,52 @@ export const useStore = create((set, get) => ({
   // Notion-action toggles) changes, so syncNow() knows this device has local
   // edits that need pushing.
   touchSettingsUpdatedAt: () => {
-    const ts = new Date().toISOString();
+    const ts = nextStamp(Date.now(), get().settingsUpdatedAt, get().lastSyncedUpdatedAt);
     set({ settingsUpdatedAt: ts });
     api.saveSettings({ settingsUpdatedAt: ts });
+    get()._syncSoon();
   },
 
-  addWorkspace: async (workspace) => {
-    const workspaces = [...get().workspaces, workspace];
-    await api.saveSettings({ workspaces });
-    set({ workspaces });
-    api.notifySettingsChanged?.();
-    get().touchSettingsUpdatedAt();
+  /** Syncs a moment after the last settings change instead of at the next minute. */
+  _syncSoon: () => {
+    clearTimeout(changeSyncTimer);
+    changeSyncTimer = setTimeout(() => get().syncNow(), SYNC_AFTER_CHANGE_MS);
+    changeSyncTimer.unref?.();
   },
+
+  /**
+   * Takes a changed workspace list. The store first, the file after: with the store last, an
+   * account switch or a sync during the write was overwritten with the list from before it.
+   */
+  _saveWorkspaces: async (workspaces, extra = {}) => {
+    const epoch = accountEpoch;
+    set({ workspaces });
+    get().touchSettingsUpdatedAt();
+    await api.saveSettings({ workspaces, ...extra });
+    if (epoch === accountEpoch) api.notifySettingsChanged?.();
+  },
+
+  addWorkspace: (workspace) => get()._saveWorkspaces([...get().workspaces, workspace]),
 
   updateWorkspace: async (updatedWorkspace) => {
-    const workspaces = get().workspaces.map((w) =>
-      w.id === updatedWorkspace.id ? updatedWorkspace : w
+    await get()._saveWorkspaces(
+      get().workspaces.map((w) => (w.id === updatedWorkspace.id ? updatedWorkspace : w))
     );
-    await api.saveSettings({ workspaces });
-    set({ workspaces });
-    api.notifySettingsChanged?.();
-    get().touchSettingsUpdatedAt();
     if (get().selectedWorkspaceId === updatedWorkspace.id) {
       get().selectWorkspace(updatedWorkspace.id);
     }
   },
 
   moveWorkspace: async (id, direction) => {
-    const workspaces = [...get().workspaces];
-    const idx = workspaces.findIndex((w) => w.id === id);
-    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
-    if (swapIdx < 0 || swapIdx >= workspaces.length) return;
-    [workspaces[idx], workspaces[swapIdx]] = [workspaces[swapIdx], workspaces[idx]];
-    await api.saveSettings({ workspaces });
-    set({ workspaces });
-    get().touchSettingsUpdatedAt();
+    const workspaces = moved(get().workspaces, id, direction === 'up' ? -1 : 1);
+    if (workspaces) await get()._saveWorkspaces(workspaces);
   },
 
   deleteWorkspace: async (workspaceId) => {
     const workspaces = get().workspaces.filter((w) => w.id !== workspaceId);
-    await api.saveSettings({ workspaces });
-    const patch = { workspaces };
-    if (get().selectedWorkspaceId === workspaceId) {
-      Object.assign(patch, {
-        selectedWorkspaceId: null,
-        selectedProjectId: null,
-      });
-      await api.saveSettings({ lastUsedWorkspaceId: null });
-    }
-    set(patch);
-    api.notifySettingsChanged?.();
-    get().touchSettingsUpdatedAt();
+    const wasSelected = get().selectedWorkspaceId === workspaceId;
+    if (wasSelected) set({ selectedWorkspaceId: null, selectedProjectId: null });
+    await get()._saveWorkspaces(workspaces, wasSelected ? { lastUsedWorkspaceId: null } : {});
   },
 
   /**
@@ -568,86 +576,34 @@ export const useStore = create((set, get) => ({
    * preset with that id in place, keeping its position. From the preset editor.
    */
   savePreset: async ({ workspaceId, presetId, name, pageTitle, extraValues }) => {
-    const state = get();
     // The title is what the preset chip shows, so it's required.
     if (!workspaceId || !name?.trim()) return;
     const preset = {
       id: presetId || Math.random().toString(36).substring(2, 9),
       name: name.trim(),
       pageTitle: (pageTitle || '').trim(),
-      extraValues: { ...extraValues },
+      // A file kept in Notion has an address that stops working within the hour.
+      extraValues: Object.fromEntries(Object.entries(extraValues || {}).filter(([, value]) => !isNotionHostedFile(value))),
     };
-    const workspaces = state.workspaces.map((w) => {
-      if (w.id !== workspaceId) return w;
-      const presets = w.presets || [];
-      return {
-        ...w,
-        presets: presetId
-          ? presets.map((p) => (p.id === presetId ? preset : p))
-          : [...presets, preset],
-      };
-    });
-    await api.saveSettings({ workspaces });
-    set({ workspaces });
-    api.notifySettingsChanged?.();
-    get().touchSettingsUpdatedAt();
+    await get()._editPresets(workspaceId, (presets) =>
+      presetId ? presets.map((p) => (p.id === presetId ? preset : p)) : [...presets, preset]
+    );
   },
 
-  deletePreset: async (workspaceId, presetId) => {
-    const state = get();
-    const workspaces = state.workspaces.map((w) => {
-      if (w.id === workspaceId) {
-        return {
-          ...w,
-          presets: (w.presets || []).filter((p) => p.id !== presetId)
-        };
-      }
-      return w;
-    });
-    await api.saveSettings({ workspaces });
-    set({ workspaces });
-    api.notifySettingsChanged?.();
-    get().touchSettingsUpdatedAt();
-  },
+  deletePreset: (workspaceId, presetId) =>
+    get()._editPresets(workspaceId, (presets) => presets.filter((p) => p.id !== presetId)),
 
-  movePresetUp: async (workspaceId, presetId) => {
-    const state = get();
-    const workspaces = state.workspaces.map((w) => {
-      if (w.id === workspaceId) {
-        const presets = [...(w.presets || [])];
-        const idx = presets.findIndex((p) => p.id === presetId);
-        if (idx > 0) {
-          [presets[idx], presets[idx - 1]] = [presets[idx - 1], presets[idx]];
-          return { ...w, presets };
-        }
-      }
-      return w;
-    });
-    // Update state first so the reorder is visible immediately, then persist.
-    set({ workspaces });
-    api.notifySettingsChanged?.();
-    await api.saveSettings({ workspaces });
-    get().touchSettingsUpdatedAt();
-  },
+  movePresetUp: (workspaceId, presetId) =>
+    get()._editPresets(workspaceId, (presets) => moved(presets, presetId, -1)),
 
-  movePresetDown: async (workspaceId, presetId) => {
-    const state = get();
-    const workspaces = state.workspaces.map((w) => {
-      if (w.id === workspaceId) {
-        const presets = [...(w.presets || [])];
-        const idx = presets.findIndex((p) => p.id === presetId);
-        if (idx >= 0 && idx < presets.length - 1) {
-          [presets[idx], presets[idx + 1]] = [presets[idx + 1], presets[idx]];
-          return { ...w, presets };
-        }
-      }
-      return w;
-    });
-    // Update state first so the reorder is visible immediately, then persist.
-    set({ workspaces });
-    api.notifySettingsChanged?.();
-    await api.saveSettings({ workspaces });
-    get().touchSettingsUpdatedAt();
+  movePresetDown: (workspaceId, presetId) =>
+    get()._editPresets(workspaceId, (presets) => moved(presets, presetId, 1)),
+
+  /** Changes one workspace's presets; `edit` returns the new list, or null for no change. */
+  _editPresets: async (workspaceId, edit) => {
+    const presets = edit(get().workspaces.find((w) => w.id === workspaceId)?.presets || []);
+    if (!presets) return;
+    await get()._saveWorkspaces(get().workspaces.map((w) => (w.id === workspaceId ? { ...w, presets } : w)));
   },
 
   toggleAlwaysOnTop: async (value) => {
@@ -782,10 +738,17 @@ export const useStore = create((set, get) => ({
     const title = description || fallbackDescription(rawStart, state.dateFormat);
 
     const extra = {};
+    const extraValues = { ...state.extraValues };
     for (const def of state.extraFieldDefs) {
-      const value = buildPropertyValue(def.type, state.extraValues[def.name]);
+      // Copied from another entry: a file kept in Notion can't be linked from a second page.
+      if (def.type === 'files' && isNotionHostedFile(extraValues[def.name])) extraValues[def.name] = '';
+      const value = buildPropertyValue(def.type, extraValues[def.name]);
       if (value) extra[def.name] = value;
     }
+    // A relation that is also an extra field has its value there; the project link would replace it.
+    const relProp = workspace.propertyMap?.timeEntryRelationProp;
+    const relationIsExtraField = state.extraFieldDefs.some((def) => def.name === relProp);
+    const projectId = relationIsExtraField ? null : state.selectedProjectId;
 
     let pageId;
     try {
@@ -793,7 +756,7 @@ export const useStore = create((set, get) => ({
         dbId: workspace.timeEntriesDbId,
         title,
         startISO,
-        projectId: state.selectedProjectId,
+        projectId,
         props: workspace.propertyMap,
         extra,
       }));
@@ -801,6 +764,8 @@ export const useStore = create((set, get) => ({
       if (epoch !== accountEpoch) return false;
       set({ isStarting: false });
       state.addToast({ type: 'error', message: `${t('toastStartError')}: ${errorMessage(err)}` });
+      // Notion may have made the entry although its answer never came: then it shows up here.
+      get().loadRunningTimers();
       return false;
     }
     // Another Notion account signed in meanwhile: this entry is not that account's running timer.
@@ -817,7 +782,7 @@ export const useStore = create((set, get) => ({
         projectName: '',
         description,
         propertyMap: workspace.propertyMap,
-        extraValues: state.extraValues,
+        extraValues,
       },
     });
     get().beginTicking({
@@ -827,7 +792,7 @@ export const useStore = create((set, get) => ({
       rawStart,
       propertyMap: workspace.propertyMap,
     });
-    set({ isStarting: false, description });
+    set({ isStarting: false, description, extraValues });
     get().loadRunningTimers();
     get().loadRecentEntries();
     return true;
@@ -1162,8 +1127,10 @@ export const useStore = create((set, get) => ({
       return false;
     }
 
-    clearInterval(timer.tickInterval);
     get()._markStopped(timer.notionPageId);
+    // Another entry (or another Notion account) took its place while the stop was being written.
+    if (get().timer.notionPageId !== timer.notionPageId) return false;
+    clearInterval(get().timer.tickInterval);
     api.saveSettings({ activeTimer: null });
     api.setTimerRunning(false);
 
@@ -1171,7 +1138,7 @@ export const useStore = create((set, get) => ({
     for (const def of get().extraFieldDefs) {
       extraValues[def.name] = emptyValueFor(def.type);
     }
-    set({ timer: { ...idleTimer }, description: '', extraValues });
+    set({ timer: { ...idleTimer }, description: '', selectedProjectId: null, extraValues });
     return true;
   },
 
@@ -1203,11 +1170,11 @@ export const useStore = create((set, get) => ({
 
     set({ runningTimersLoading: true });
     const allRunning = [];
-    // Workspaces whose query failed (offline, waking from sleep, rate limited).
-    // Their result is unknown, not empty: a failed query used to read as
-    // "nothing running", which cleared the active timer as "stopped elsewhere"
-    // on every network blip.
-    const failedWorkspaceIds = new Set();
+    // Workspaces Notion answered for. Of the others (offline, waking from sleep, rate limited,
+    // or a workspace removed on another device) the result is unknown, not empty: a failed
+    // query used to read as "nothing running", which cleared the active timer as "stopped
+    // elsewhere" on every network blip.
+    const checkedWorkspaceIds = new Set();
 
     for (const ws of workspaces) {
       const pm = ws.propertyMap;
@@ -1222,9 +1189,9 @@ export const useStore = create((set, get) => ({
         for (const page of pages) {
           allRunning.push({ ...page, workspaceId: ws.id, workspaceName: ws.name, propertyMap: pm });
         }
+        checkedWorkspaceIds.add(ws.id);
       } catch {
         // Keep what was last known for this workspace (same as the Android app).
-        failedWorkspaceIds.add(ws.id);
         allRunning.push(...get().runningTimers.filter((rt) => rt.workspaceId === ws.id));
       }
       // Another Notion account signed in meanwhile: these are not its timers.
@@ -1251,7 +1218,7 @@ export const useStore = create((set, get) => ({
     const activeTimer = get().timer;
     if (activeTimer.running && activeTimer.notionPageId) {
       const stillRunning = visibleRunning.some((rt) => rt.pageId === activeTimer.notionPageId);
-      if (failedWorkspaceIds.has(activeTimer.workspaceId) || wasJustStarted(activeTimer.notionPageId)) {
+      if (!checkedWorkspaceIds.has(activeTimer.workspaceId) || wasJustStarted(activeTimer.notionPageId)) {
         // Couldn't check, or Notion's query hasn't caught up with a timer
         // started here yet, keep it running until the next refresh.
       } else if (!stillRunning) {
@@ -1263,7 +1230,7 @@ export const useStore = create((set, get) => ({
       } else {
         get().refreshActiveTimerFieldsFromNotion(activeTimer.notionPageId, get().selectedWorkspaceId, activeTimer.propertyMap);
       }
-    } else if (!activeTimer.running && visibleRunning.length > 0) {
+    } else if (!activeTimer.running && !get().isStarting && visibleRunning.length > 0) {
       get().loadRunningTimer(visibleRunning[0]);
     }
   },
@@ -1321,16 +1288,18 @@ export const useStore = create((set, get) => ({
     try {
       await api.deletePage(pageId);
       get()._markStopped(pageId);
-      if (context === 'active') {
-        const { timer } = get();
+      const { timer } = get();
+      if (timer.running && timer.notionPageId === pageId) {
         if (timer.tickInterval) clearInterval(timer.tickInterval);
         api.saveSettings({ activeTimer: null });
         api.setTimerRunning(false);
         set((s) => ({
           timer: { ...idleTimer },
+          description: '',
+          selectedProjectId: null,
           runningTimers: s.runningTimers.filter((r) => r.pageId !== pageId),
         }));
-      } else if (context === 'running') {
+      } else if (context !== 'recent') {
         set((s) => ({ runningTimers: s.runningTimers.filter((r) => r.pageId !== pageId) }));
       } else {
         set((s) => ({ recentEntries: s.recentEntries.filter((r) => r.pageId !== pageId) }));
@@ -1346,18 +1315,14 @@ export const useStore = create((set, get) => ({
 
   loadRunningTimer: async (rt) => {
     const state = get();
-
-    if (state.timer.running && state.timer.tickInterval) {
-      clearInterval(state.timer.tickInterval);
-    }
-
     // Only switch workspace when actually needed; this avoids resetting extraFieldDefs/extraValues
     const epoch = accountEpoch;
     if (state.selectedWorkspaceId !== rt.workspaceId) {
       await get().selectWorkspace(rt.workspaceId);
     }
     // Another Notion account signed in meanwhile: this timer is not one of its own.
-    if (epoch !== accountEpoch) return;
+    // Or a timer was started, stopped or picked meanwhile: that choice stands.
+    if (epoch !== accountEpoch || get().isStarting || get().timer.notionPageId !== state.timer.notionPageId) return;
 
     // A title this app generated for an empty description reads back as an
     // empty description, so the input is never pre-filled with a date.
@@ -1526,15 +1491,15 @@ export const useStore = create((set, get) => ({
   deleteSyncedSettings: async () => {
     try {
       await api.deleteSyncedSettings();
-      await api.saveSettings({ syncEnabled: false, lastSyncedUpdatedAt: undefined });
-      set({ syncEnabled: false, lastSyncedUpdatedAt: null, syncError: null });
+      await api.saveSettings({ syncEnabled: false, lastSyncedUpdatedAt: undefined, syncedSettings: undefined });
+      set({ syncEnabled: false, lastSyncedUpdatedAt: null, syncedSettings: null, syncError: null });
       get().addToast({ type: 'success', message: t('toastSyncDeleted') });
     } catch (err) {
       get().addToast({ type: 'error', message: errorMessage(err) });
     }
   },
 
-  /** Pull or push, whichever side is newer (lib/syncDecision.js, same rule as Android). */
+  /** Brings this device and the server in step: lib/syncDecision.js, same rules as Android. */
   syncNow: async () => {
     const state = get();
     if (accountReload || !state.notionAccount || !state.syncEnabled || state.syncing) return;
@@ -1544,36 +1509,55 @@ export const useStore = create((set, get) => ({
     const stale = () => epoch !== accountEpoch;
     set({ syncing: true, syncError: null });
     try {
-      const remote = await api.getSyncedSettings();
-      if (stale()) return;
-      const local = get();
-      const decision = syncDecision(
-        {
-          settingsUpdatedAt: local.settingsUpdatedAt,
-          lastSyncedUpdatedAt: local.lastSyncedUpdatedAt,
-          hasSettings: local.workspaces.length > 0,
-        },
-        remote
-      );
-      if (decision === 'pull') {
-        await pullSyncPayload(set, get, remote);
-      } else if (decision === 'push') {
-        // Settings from before sync existed have no timestamp yet.
-        const updatedAt = local.settingsUpdatedAt || new Date().toISOString();
-        const result = await api.putSyncedSettings(buildSyncPayload(local, updatedAt));
+      let remote = await api.getSyncedSettings();
+      // Again when a merge leaves something to push, or another device was faster with a push.
+      for (let round = 0; round < 4 && !stale(); round++) {
+        const local = get();
+        const decision = syncDecision(
+          {
+            settingsUpdatedAt: local.settingsUpdatedAt,
+            lastSyncedUpdatedAt: local.lastSyncedUpdatedAt,
+            hasSettings: local.workspaces.length > 0,
+          },
+          remote
+        );
+        if (decision === 'none') break;
+        if (decision === 'pull') {
+          applySyncPayload(set, get, remote, remote);
+          break;
+        }
+        if (decision === 'merge') {
+          const mine = buildSyncPayload(local, local.settingsUpdatedAt || '');
+          const theirs = normalizePayload(remote);
+          const merged = mergeSettings(local.syncedSettings, mine, theirs);
+          // Nothing of this device's own left over: it is simply in step.
+          merged.updatedAt = sameSettings(merged, theirs)
+            ? remote.updatedAt
+            : nextStamp(Date.now(), local.settingsUpdatedAt, remote.updatedAt);
+          applySyncPayload(set, get, merged, remote);
+          continue;
+        }
+        // Settings from before sync existed have no date yet, and one the server would refuse
+        // (made while this PC's clock was wrong) or finds too old gets a new one.
+        const known = local.settingsUpdatedAt;
+        const usable = known && !isFarAhead(known) && !(remote && remote.updatedAt >= known);
+        const updatedAt = usable ? known : nextStamp(Date.now(), remote?.updatedAt);
+        const payload = buildSyncPayload(local, updatedAt);
+        const result = await api.putSyncedSettings(payload, remote?.updatedAt ?? null);
         if (stale()) return;
         if (result.accepted) {
           // Only "what the server has" moves. A setting changed while the push was under way
           // has a newer settingsUpdatedAt; writing the pushed one over it made that edit look
           // synced, and it was never sent.
-          const patch = { lastSyncedUpdatedAt: updatedAt };
-          if (!get().settingsUpdatedAt) patch.settingsUpdatedAt = updatedAt;
-          await api.saveSettings(patch);
+          const patch = { lastSyncedUpdatedAt: updatedAt, syncedSettings: payload };
+          if (get().settingsUpdatedAt === known) patch.settingsUpdatedAt = updatedAt;
+          else get()._syncSoon();
           set(patch);
-        } else if (result.payload) {
-          // Another device was faster with newer settings.
-          await pullSyncPayload(set, get, result.payload);
+          api.saveSettings(patch);
+          break;
         }
+        if (!result.payload) break;
+        remote = result.payload;
       }
       if (stale()) return;
       set({ syncing: false });
@@ -1585,84 +1569,21 @@ export const useStore = create((set, get) => ({
 
   // ---- Edit running timer ----
 
-  /** Writes the running entry's details. Resolves true once Notion has them. */
-  updateTimerDetails: async (projectId, description, extraValues) => {
-    const state = get();
-    if (!state.timer.running) return false;
-    const epoch = accountEpoch;
-    const pm = state.timer.propertyMap;
-    // The description may be cleared; the page itself never gets an empty title
-    // (that shows up as "Untitled" in Notion), so it falls back to the entry's
-    // start date, same as when the timer was started without a description.
-    const newDescription = description.trim();
-    const startDate = state.timer.rawStart
-      ? new Date(state.timer.rawStart)
-      : new Date(state.timer.startISO || Date.now());
-    const newTitle = newDescription || fallbackDescription(startDate, state.dateFormat);
-
-    const properties = {};
-    if (pm?.timeEntryTitleProp) {
-      properties[pm.timeEntryTitleProp] = {
-        title: [{ text: { content: newTitle } }],
-      };
-    }
-    // The timer view has no project picker, so a null projectId means "not
-    // known on this device", not "cleared"; writing an empty relation here
-    // wiped the page's project link on every description/extra-field save.
-    // When the same property is configured as an extra field, that field is
-    // the single source of truth. (Same rules as the Android app.)
-    const relProp = pm?.timeEntryRelationProp;
-    const relationIsExtraField = state.extraFieldDefs.some((def) => def.name === relProp);
-    if (relProp && !relationIsExtraField && projectId) {
-      properties[relProp] = { relation: [{ id: projectId }] };
-    }
-    for (const def of state.extraFieldDefs) {
-      const value = buildPropertyValue(def.type, extraValues[def.name]);
-      if (value) properties[def.name] = value;
-      else if (value === null && def.type !== 'checkbox') {
-        // Explicitly clear optional fields when set to empty
-        properties[def.name] = buildEmptyNotionValue(def.type);
-      }
-    }
-
-    try {
-      await api.updatePage(state.timer.notionPageId, properties);
-    } catch (err) {
-      const msg = errorMessage(err);
-      if (isPageDeletedError(msg)) {
-        get()._showDeletedPageDialog(state.timer);
-        return false;
-      }
-      get().addToast({ type: 'error', message: `${t('toastUpdateError')}: ${msg}` });
-      return false;
-    }
-
-    // The timer may have been stopped or switched while the write was in
-    // flight; don't put its values back into the (now idle/other) form.
-    if (epoch !== accountEpoch || get().timer.notionPageId !== state.timer.notionPageId) return true;
-
-    set({
-      description: newDescription,
-      selectedProjectId: projectId,
-      extraValues,
-    });
-    const updatedTimer = {
-      notionPageId: state.timer.notionPageId,
-      roundedStart: state.timer.startISO,
-      rawStart: state.timer.rawStart?.toISOString?.() ?? state.timer.startISO,
-      workspaceId: state.selectedWorkspaceId,
-      projectId,
-      projectName: '',
-      description: newDescription,
-      propertyMap: pm,
-      extraValues,
-    };
-    api.saveSettings({ activeTimer: updatedTimer });
-
-    // Refresh to ensure consistency
-    get().loadRunningTimers();
-    get().loadRecentEntries();
-    return true;
+  /**
+   * Writes the running entry's description and the extra fields in `extraEdits` ({ name: value },
+   * only the ones the user changed). Resolves true once Notion has them.
+   *
+   * Only what differs from the entry's known values is sent. The app reads some fields in a
+   * simpler form than Notion keeps them (one person of several, text without its formatting, a
+   * file by a temporary address), and its copy can be a minute old, so sending a field back
+   * that the user didn't touch would damage it or undo a change made elsewhere.
+   */
+  updateTimerDetails: (description, extraEdits = {}) => {
+    const asked = get();
+    if (!asked.timer.running) return Promise.resolve(false);
+    const run = detailsSave.then(() => writeTimerDetails(set, get, asked, description, extraEdits));
+    detailsSave = run.catch(() => {});
+    return run;
   },
 
   // ---- Deleted page handling ----
@@ -1697,6 +1618,85 @@ export const useStore = create((set, get) => ({
 
 // ---- Helpers ----
 
+/** `items` with the one with this id moved `step` places, or null when it can't move that way. */
+function moved(items, id, step) {
+  const from = items.findIndex((item) => item.id === id);
+  const to = from + step;
+  if (from < 0 || to < 0 || to >= items.length) return null;
+  const result = [...items];
+  [result[from], result[to]] = [result[to], result[from]];
+  return result;
+}
+
+/** One write for updateTimerDetails; `asked` is the state when the user made the change. */
+async function writeTimerDetails(set, get, asked, description, extraEdits) {
+  const { timer } = asked;
+  const epoch = accountEpoch;
+  const isCurrent = () => epoch === accountEpoch && get().timer.notionPageId === timer.notionPageId;
+  if (!isCurrent()) return false;
+  const known = get();
+  const pm = timer.propertyMap;
+  const properties = {};
+
+  // The description may be cleared; the page itself never gets an empty title
+  // (that shows up as "Untitled" in Notion), so it falls back to the entry's
+  // start date, same as when the timer was started without a description.
+  const newDescription = description.trim();
+  if (pm?.timeEntryTitleProp && newDescription !== (known.description || '').trim()) {
+    const startDate = new Date(known.timer.rawStart || known.timer.startISO || Date.now());
+    const title = newDescription || fallbackDescription(startDate, known.dateFormat);
+    properties[pm.timeEntryTitleProp] = { title: [{ text: { content: title } }] };
+  }
+  for (const def of asked.extraFieldDefs) {
+    if (!(def.name in extraEdits)) continue;
+    const [next, now] = [extraEdits[def.name], known.extraValues[def.name]].map((v) => coerceInputValue(def.type, v));
+    if (JSON.stringify(next) === JSON.stringify(now)) continue;
+    // An emptied field is cleared explicitly.
+    const value = buildPropertyValue(def.type, next) ?? buildEmptyNotionValue(def.type);
+    if (value) properties[def.name] = value;
+  }
+
+  if (Object.keys(properties).length > 0) {
+    try {
+      await api.updatePage(timer.notionPageId, properties);
+    } catch (err) {
+      const msg = errorMessage(err);
+      if (isPageDeletedError(msg)) {
+        if (isCurrent()) get()._showDeletedPageDialog(timer);
+        return false;
+      }
+      get().addToast({ type: 'error', message: `${t('toastUpdateError')}: ${msg}` });
+      return false;
+    }
+  }
+
+  // The timer may have been stopped or switched while the write was in
+  // flight; don't put its values back into the (now idle/other) form.
+  if (!isCurrent()) return true;
+
+  const extraValues = { ...get().extraValues, ...extraEdits };
+  set({ description: newDescription, extraValues });
+  const { timer: current, selectedProjectId } = get();
+  api.saveSettings({
+    activeTimer: {
+      notionPageId: timer.notionPageId,
+      roundedStart: current.startISO,
+      rawStart: current.rawStart?.toISOString?.() ?? current.startISO,
+      workspaceId: current.workspaceId,
+      projectId: selectedProjectId,
+      projectName: '',
+      description: newDescription,
+      propertyMap: pm,
+      extraValues,
+    },
+  });
+
+  // Refresh to ensure consistency
+  get().loadRunningTimers();
+  get().loadRecentEntries();
+  return true;
+}
+
 /** Resolves once the selected workspace's extra-field definitions are loaded. */
 async function waitForExtraFields(get) {
   if (get().extrasLoading && extrasLoadPromise) {
@@ -1727,43 +1727,55 @@ async function readExtraValues(workspace, props) {
   return extraValues;
 }
 
-/** Builds the payload written to the sync page's code block. Excludes the
- * Notion API key and device-local toggles (alwaysOnTop, startWithWindows). */
+/** What is synced. Not the Notion sign-in, nor this PC's own options (always on top, start with Windows). */
+const SYNCED_FIELDS = ['workspaces', 'theme', 'locale', 'dateFormat', 'timeFormat', 'showNotionLink', 'showArchiveAction'];
+
+/** The settings as the server keeps them. */
 function buildSyncPayload(state, updatedAt) {
-  return {
-    updatedAt,
-    workspaces: state.workspaces,
-    theme: state.theme,
-    locale: state.locale,
-    dateFormat: state.dateFormat,
-    timeFormat: state.timeFormat,
-    showNotionLink: state.showNotionLink,
-    showArchiveAction: state.showArchiveAction,
+  return { updatedAt, ...Object.fromEntries(SYNCED_FIELDS.map((key) => [key, state[key]])) };
+}
+
+/** A payload with its workspaces in the current shape. */
+const normalizePayload = (payload) => ({ ...payload, workspaces: normalizeWorkspaces(payload.workspaces) });
+
+/**
+ * Takes `payload` (the server's settings, or those merged with this device's) as this device's
+ * settings, and remembers `remote` as what the server has. The store is changed at once and the
+ * file after it, so a setting the user changes meanwhile is never overwritten.
+ */
+function applySyncPayload(set, get, payload, remote) {
+  const before = get();
+  const { updatedAt, ...settings } = normalizePayload(payload);
+  const patch = {
+    settingsUpdatedAt: updatedAt,
+    lastSyncedUpdatedAt: remote.updatedAt,
+    syncedSettings: normalizePayload(remote),
   };
-}
-
-/** Takes the server's settings and remembers that this device is in step with them. */
-async function pullSyncPayload(set, get, remote) {
-  applySyncPayload(set, get, remote);
-  await api.saveSettings({ settingsUpdatedAt: remote.updatedAt, lastSyncedUpdatedAt: remote.updatedAt });
-  set({ settingsUpdatedAt: remote.updatedAt, lastSyncedUpdatedAt: remote.updatedAt });
-}
-
-/** Applies a fetched sync payload to local state and persists it. */
-function applySyncPayload(set, get, payload) {
-  const patch = { workspaces: (payload.workspaces || []).map(withPresetTitles) };
-  if (payload.theme !== undefined) patch.theme = payload.theme;
-  if (payload.locale !== undefined) { setLocale(payload.locale); patch.locale = payload.locale; }
-  if (payload.dateFormat !== undefined) patch.dateFormat = payload.dateFormat;
-  if (payload.timeFormat !== undefined) patch.timeFormat = payload.timeFormat;
-  if (payload.showNotionLink !== undefined) patch.showNotionLink = payload.showNotionLink;
-  if (payload.showArchiveAction !== undefined) patch.showArchiveAction = payload.showArchiveAction;
+  for (const key of SYNCED_FIELDS) {
+    if (settings[key] !== undefined) patch[key] = settings[key];
+  }
+  if (patch.locale !== undefined) setLocale(patch.locale);
+  set(patch);
   // A pulled payload can carry different workspaces, presets and language,
   // all three are baked into the tray menu, so it is rebuilt once the main
   // process has the new values on disk.
   Promise.resolve(api.saveSettings(patch)).then(() => api.notifySettingsChanged?.());
-  set(patch);
   get().applyTheme();
+
+  // The timer form shows the selected workspace: follow what happened to it.
+  const find = (list) => list.find((w) => w.id === before.selectedWorkspaceId);
+  const [was, is] = [find(before.workspaces), find(patch.workspaces)];
+  if (was && !is && !before.timer.running) {
+    set({ selectedWorkspaceId: null, selectedProjectId: null, extraFieldDefs: [], extraValues: {}, extrasMissing: 0 });
+  } else if (was && is && JSON.stringify([was.timeEntriesDbId, was.extraProps]) !== JSON.stringify([is.timeEntriesDbId, is.extraProps])) {
+    if (!is.extraProps.length) set({ extraFieldDefs: [], extrasMissing: 0 });
+    get().loadExtraFields(is, { extraValues: before.extraValues });
+  }
+  // The first workspaces on this device: there is something to load now.
+  if (!before.workspaces.length && patch.workspaces.length) {
+    get().loadRunningTimers();
+    get().loadRecentEntries();
+  }
 }
 
 /**
@@ -1784,17 +1796,6 @@ function mergeById(current, incoming) {
   return merged;
 }
 
-function isPageDeletedError(msg) {
-  const lower = (msg || '').toLowerCase();
-  return (
-    lower.includes('404') ||
-    lower.includes('not_found') ||
-    lower.includes('object_not_found') ||
-    lower.includes('could not find page') ||
-    lower.includes('page not found')
-  );
-}
-
 function buildEmptyNotionValue(type) {
   switch (type) {
     case 'rich_text': return { rich_text: [] };
@@ -1806,6 +1807,8 @@ function buildEmptyNotionValue(type) {
     case 'number': return { number: null };
     case 'date': return { date: null };
     case 'relation': return { relation: [] };
+    case 'people': return { people: [] };
+    case 'files': return { files: [] };
     default: return null;
   }
 }

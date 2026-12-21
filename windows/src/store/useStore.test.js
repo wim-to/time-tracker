@@ -216,7 +216,7 @@ const runningState = (overrides = {}) => ({
     roundedStart: new Date(Date.now() - 2 * 3600 * 1000),
     startISO: 'earlier',
     tickInterval: null,
-    propertyMap: { timeEntryDateProp: 'Date', timeEntryStatusProp: 'Status', timeEntryStatusDone: 'Done' },
+    propertyMap: { timeEntryTitleProp: 'Name', timeEntryDateProp: 'Date', timeEntryStatusProp: 'Status', timeEntryStatusDone: 'Done' },
   },
   ...overrides,
 });
@@ -514,12 +514,14 @@ test('a setting changed while settings are being pushed is still pushed afterwar
     return { accepted: true };
   };
   const pushed = '2026-02-02T00:00:00.000Z';
-  useStore.setState({ ...runningState(), syncEnabled: true, syncing: false, settingsUpdatedAt: pushed, lastSyncedUpdatedAt: null });
+  useStore.setState({ ...runningState(), syncEnabled: true, syncing: false, settingsUpdatedAt: pushed, lastSyncedUpdatedAt: '2026-01-01T00:00:00.000Z' });
 
   await useStore.getState().syncNow();
   assert.equal(useStore.getState().lastSyncedUpdatedAt, pushed);
   assert.equal(useStore.getState().settingsUpdatedAt, during);
-  assert.deepEqual(log.saved.at(-1), { lastSyncedUpdatedAt: pushed });
+  assert.equal(log.saved.at(-1).lastSyncedUpdatedAt, pushed);
+  assert.equal(log.saved.at(-1).syncedSettings.updatedAt, pushed);
+  assert.ok(!('settingsUpdatedAt' in log.saved.at(-1)));
 
   // Settings from before sync existed get their first timestamp from the push.
   api.putSyncedSettings = async () => ({ accepted: true });
@@ -695,4 +697,203 @@ test('signing in to another account reloads its settings before anything is load
   await new Promise((resolve) => setTimeout(resolve, 0));
   // The sync ran with the new account's workspace, never with the previous account's 'ws1'.
   assert.deepEqual(order, ['settings', 'sync:home', 'put:home']);
+});
+
+// ---- Settings sync ----
+
+/** A sync server holding one copy, with the rules of worker/src/sync.js. */
+function fakeServer(api, stored = null) {
+  const server = { stored, puts: [] };
+  api.getSyncedSettings = async () => server.stored && structuredClone(server.stored);
+  api.putSyncedSettings = async (payload, base) => {
+    server.puts.push({ payload: structuredClone(payload), base });
+    if (server.stored && (server.stored.updatedAt !== base || server.stored.updatedAt >= payload.updatedAt)) {
+      return { accepted: false, payload: structuredClone(server.stored) };
+    }
+    server.stored = structuredClone(payload);
+    return { accepted: true, payload };
+  };
+  return server;
+}
+const T1 = '2026-01-01T00:00:00.000Z';
+const T2 = '2026-02-02T00:00:00.000Z';
+const T3 = '2026-03-03T00:00:00.000Z';
+const wsOf = (id, extra = {}) => ({ id, name: id, timeEntriesDbId: '', extraProps: [], roundingMinutes: 15, presets: [], propertyMap: {}, ...extra });
+const idleState = (overrides = {}) => runningState({
+  timer: { running: false, notionPageId: null, tickInterval: null },
+  extraFieldDefs: [], extraValues: {}, description: '', syncEnabled: true, syncing: false, syncError: null, syncedSettings: null,
+  ...overrides,
+});
+
+test('a new PC where the language was changed first takes the synced workspaces instead of wiping them', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api } = quietApi();
+  const server = fakeServer(api, { updatedAt: T1, workspaces: [wsOf('a')], theme: 'dark' });
+  useStore.setState(idleState({ workspaces: [], settingsUpdatedAt: T2, lastSyncedUpdatedAt: null }));
+  await useStore.getState().syncNow();
+  assert.deepEqual(server.puts, []);
+  assert.deepEqual(useStore.getState().workspaces.map((w) => w.id), ['a']);
+  assert.equal(useStore.getState().settingsUpdatedAt, T1);
+});
+
+test('edits made here and on the phone at the same time are both kept', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api, log } = quietApi();
+  const base = { updatedAt: T1, workspaces: [wsOf('a')], theme: 'auto' };
+  const server = fakeServer(api, { updatedAt: T2, workspaces: [wsOf('a'), wsOf('phone')], theme: 'auto' });
+  useStore.setState(idleState({ workspaces: [wsOf('a', { name: 'Renamed' }), wsOf('pc')], theme: 'dark', settingsUpdatedAt: T3, lastSyncedUpdatedAt: T1, syncedSettings: base }));
+  await useStore.getState().syncNow();
+  const s = useStore.getState();
+  assert.equal(s.syncError, null);
+  assert.deepEqual(s.workspaces.map((w) => w.name), ['Renamed', 'pc', 'phone']);
+  assert.deepEqual(server.stored.workspaces.map((w) => w.name), ['Renamed', 'pc', 'phone']);
+  assert.equal(server.stored.theme, 'dark');
+  // In step, and it remembers what it is in step with.
+  assert.equal(s.settingsUpdatedAt, server.stored.updatedAt);
+  assert.equal(s.lastSyncedUpdatedAt, server.stored.updatedAt);
+  assert.equal(log.saved.at(-1).syncedSettings.updatedAt, server.stored.updatedAt);
+  await useStore.getState().syncNow();
+  assert.equal(server.puts.length, 1);
+});
+
+test('another device that was faster with a push is merged with, not overwritten', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api } = quietApi();
+  const server = fakeServer(api, { updatedAt: T1, workspaces: [wsOf('a')] });
+  const get = api.getSyncedSettings;
+  api.getSyncedSettings = async () => {
+    const answer = await get();
+    server.stored = { updatedAt: T2, workspaces: [wsOf('a'), wsOf('phone')] };
+    return answer;
+  };
+  useStore.setState(idleState({ workspaces: [wsOf('a'), wsOf('pc')], settingsUpdatedAt: T3, lastSyncedUpdatedAt: T1, syncedSettings: { updatedAt: T1, workspaces: [wsOf('a')] } }));
+  await useStore.getState().syncNow();
+  assert.deepEqual(server.stored.workspaces.map((w) => w.id), ['a', 'pc', 'phone']);
+  assert.deepEqual(useStore.getState().workspaces.map((w) => w.id), ['a', 'pc', 'phone']);
+});
+
+test('a date made while the clock was wrong is replaced instead of refused forever', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api } = quietApi();
+  const server = fakeServer(api, null);
+  useStore.setState(idleState({ workspaces: [wsOf('a')], settingsUpdatedAt: '2031-01-01T00:00:00.000Z', lastSyncedUpdatedAt: null }));
+  await useStore.getState().syncNow();
+  assert.ok(Date.parse(server.stored.updatedAt) <= Date.now());
+  assert.equal(useStore.getState().settingsUpdatedAt, server.stored.updatedAt);
+});
+
+test('a workspace deleted on the phone is no longer selected here', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api } = quietApi();
+  fakeServer(api, { updatedAt: T2, workspaces: [wsOf('b')] });
+  useStore.setState(idleState({ workspaces: [wsOf('a'), wsOf('b')], selectedWorkspaceId: 'a', settingsUpdatedAt: T1, lastSyncedUpdatedAt: T1 }));
+  await useStore.getState().syncNow();
+  assert.equal(useStore.getState().selectedWorkspaceId, null);
+});
+
+// ---- Saving the running entry ----
+
+const stillRunningInNotion = (api) => {
+  api.fetchRunningTimers = async () => [{ pageId: 'p1', title: 'Saved', startISO: '2026-12-04T08:00:00.000Z' }];
+  api.getPageProperties = async () => { throw new Error('not asked here'); };
+};
+/** Lets lists that an earlier test left loading finish. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+const twoFields = [{ name: 'Client', type: 'rich_text', options: [] }, { name: 'People', type: 'people', options: [] }];
+
+test('saving a running entry sends only what the user changed', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api, log } = quietApi();
+  stillRunningInNotion(api);
+  await settled();
+  useStore.setState(runningState({ extraFieldDefs: twoFields, extraValues: { Client: 'Acme', People: 'u1' }, selectedProjectId: 'proj' }));
+  assert.equal(await useStore.getState().updateTimerDetails('New text', {}), true);
+
+  assert.deepEqual(Object.keys(log.updated[0].properties), ['Name']);
+  assert.equal(await useStore.getState().updateTimerDetails('New text', { Client: 'Other' }), true);
+  assert.deepEqual(log.updated[1].properties, { Client: { rich_text: [{ text: { content: 'Other' } }] } });
+  // Nothing changed: nothing is sent. An emptied field is cleared in Notion.
+  await useStore.getState().updateTimerDetails('New text', { Client: 'Other' });
+  assert.equal(log.updated.length, 2);
+  await useStore.getState().updateTimerDetails('New text', { People: '' });
+  assert.deepEqual(log.updated[2].properties, { People: { people: [] } });
+});
+
+test('two quick saves of a field reach Notion in order', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api, log } = quietApi();
+  stillRunningInNotion(api);
+  await settled();
+  const update = api.updatePage;
+  let slow = 20;
+  api.updatePage = async (...args) => { await new Promise((r) => setTimeout(r, slow)); slow = 0; return update(...args); };
+  useStore.setState(runningState());
+  await Promise.all([
+    useStore.getState().updateTimerDetails('Saved', { Client: 'First' }),
+    useStore.getState().updateTimerDetails('Saved', { Client: 'Acme' }),
+  ]);
+  assert.deepEqual(log.updated.map((u) => u.properties.Client.rich_text[0].text.content), ['First', 'Acme']);
+  assert.equal(useStore.getState().extraValues.Client, 'Acme');
+});
+
+test('the project of the last entry is not linked to the next one', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api } = quietApi();
+  const created = [];
+  api.createTimeEntry = async (params) => { created.push(params); return { pageId: `new${created.length}` }; };
+  useStore.setState(runningState({ selectedProjectId: 'proj', extraFieldDefs: [], extraValues: {}, recentlyStopped: {} }));
+  await useStore.getState().stopTimer();
+  await useStore.getState().startTimer();
+  assert.equal(created[0].projectId, null);
+
+  // A relation that is also an extra field: the value picked there is the one that counts.
+  const state = runningState({ selectedProjectId: 'proj', extraFieldDefs: [{ name: 'Project', type: 'relation', options: [] }], extraValues: { Project: 'picked' } });
+  state.workspaces[0].propertyMap.timeEntryRelationProp = 'Project';
+  clearInterval(useStore.getState().timer.tickInterval);
+  useStore.setState({ ...state, timer: { running: false, notionPageId: null } });
+  await useStore.getState().startTimer();
+  assert.equal(created[1].projectId, null);
+  assert.deepEqual(created[1].extra.Project, { relation: [{ id: 'picked' }] });
+  clearInterval(useStore.getState().timer.tickInterval);
+});
+
+test('a file kept in Notion is not copied into a new entry or a preset', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api } = quietApi();
+  const signed = 'https://prod-files-secure.s3.us-west-2.amazonaws.com/x/a.pdf?X-Amz-Algorithm=A&X-Amz-Signature=abc';
+  const created = [];
+  api.createTimeEntry = async (params) => { created.push(params); return { pageId: 'n' }; };
+  useStore.setState(runningState({ timer: { running: false, notionPageId: null }, extraFieldDefs: [{ name: 'File', type: 'files', options: [] }], extraValues: { File: signed } }));
+  await useStore.getState().startTimer();
+  assert.deepEqual(created[0].extra, {});
+  clearInterval(useStore.getState().timer.tickInterval);
+  await useStore.getState().savePreset({ workspaceId: 'ws1', name: 'P', pageTitle: '', extraValues: { File: signed, Link: 'https://example.com' } });
+  assert.deepEqual(useStore.getState().workspaces[0].presets.at(-1).extraValues, { Link: 'https://example.com' });
+});
+
+test('a timer started while the stop of another one was being written stays running', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api, log } = quietApi();
+  useStore.setState(runningState());
+  api.stopTimeEntry = async () => {
+    useStore.setState((s) => ({ timer: { ...s.timer, notionPageId: 'p2' } }));
+    return { ok: true };
+  };
+  await useStore.getState()._stopActivePage();
+  assert.equal(useStore.getState().timer.notionPageId, 'p2');
+  assert.equal(useStore.getState().timer.running, true);
+  assert.ok(!log.saved.some((d) => d.activeTimer === null));
+});
+
+test('a timer found in Notion does not replace the one being started', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api } = quietApi();
+  const state = runningState();
+  state.workspaces[0].propertyMap.timeEntryStatusRunning = 'Running';
+  api.fetchRunningTimers = async () => [{ pageId: 'other', title: 'Other', startISO: '2026-12-04T08:00:00.000Z' }];
+  useStore.setState({ ...state, isStarting: true, runningTimersLoading: false, recentlyStopped: {}, timer: { running: false, notionPageId: null } });
+  await useStore.getState().loadRunningTimers();
+  assert.equal(useStore.getState().timer.running, false);
+  useStore.setState({ isStarting: false });
 });

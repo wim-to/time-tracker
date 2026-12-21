@@ -1,6 +1,6 @@
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { notionFetch, accountKey, setBaseUrl, NOT_SIGNED_IN, TIMEOUT_MESSAGE } = require('./notionClient.cjs');
+const { notionFetch, accountKey, createTimeEntry, updatePageProperties, setBaseUrl, NOT_SIGNED_IN, TIMEOUT_MESSAGE } = require('./notionClient.cjs');
 
 // Replaces global fetch with a queue of answers, and records the Authorization headers sent.
 let realFetch;
@@ -121,4 +121,40 @@ test('the account of a sign-in is its Notion workspace and user', async () => {
 test('a sign-in Notion says nothing about has no account', async () => {
   answer([200, { bot: { owner: { type: 'workspace' } } }]);
   await assert.rejects(accountKey('the-token', 'ws-1'), /which account/);
+});
+
+const entry = {
+  dbId: 'db',
+  title: 'Meeting',
+  startISO: '2026-12-01T10:00:00.000+01:00',
+  props: { timeEntryTitleProp: 'Name', timeEntryDateProp: 'Date', timeEntryStatusProp: 'Status', timeEntryStatusRunning: 'Running' },
+};
+
+test('creating an entry is not repeated after a server error: the first try may have made it', async () => {
+  answer([502, {}], [200, { id: 'second' }]);
+  await assert.rejects(createTimeEntry('tok', entry), /HTTP 502/);
+  assert.equal(sent.length, 1);
+});
+
+test('creating an entry is tried again when Notion was too busy to take it', async () => {
+  answer([429, {}], [200, { id: 'p1' }]);
+  assert.deepEqual(await createTimeEntry('tok', entry), { pageId: 'p1' });
+});
+
+test('text longer than Notion takes in one piece is split without breaking a character', async () => {
+  const bodies = [];
+  globalThis.fetch = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return new Response('{"id":"p1"}', { status: 200 });
+  };
+  const long = `${'a'.repeat(1999)}😀${'b'.repeat(2500)}`;
+  await createTimeEntry('tok', { ...entry, title: long, extra: { Note: { rich_text: [{ text: { content: long } }] }, Tag: { select: { name: 'x' } } } });
+  await updatePageProperties('tok', 'p1', { Name: { title: [{ text: { content: long } }] }, Other: { rich_text: [] } });
+  const pieces = [bodies[0].properties.Name.title, bodies[0].properties.Note.rich_text, bodies[1].properties.Name.title];
+  for (const piece of pieces) {
+    assert.equal(piece.map((p) => p.text.content).join(''), long);
+    assert.ok(piece.every((p) => p.text.content.length <= 2000 && p.text.content.isWellFormed()));
+  }
+  assert.deepEqual(bodies[0].properties.Tag, { select: { name: 'x' } });
+  assert.deepEqual(bodies[1].properties.Other, { rich_text: [] });
 });
