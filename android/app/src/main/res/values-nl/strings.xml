@@ -27,6 +27,7 @@
     <string name="toast_signed_in">Aangemeld bij %1$s.</string>
     <string name="toast_signed_out">Afgemeld bij Notion.</string>
     <string name="toast_sign_in_failed">Aanmelden mislukt</string>
+    <string name="toast_sign_in_account_unknown">Notion gaf niet door welk account dit is, dus je bent niet ingelogd. Probeer opnieuw.</string>
     <string name="toast_sign_in_expired">Je aanmelding bij Notion is verlopen. Meld je opnieuw aan in Instellingen.</string>
     <string name="label_workspaces">Werkruimtes</string>
     <string name="no_workspaces_yet">Nog geen werkruimtes.</string>
@@ -125,8 +126,6 @@
 
     <!-- Edit running timer -->
     <string name="hint_timer_title">Timertitel…</string>
-    <string name="title_edit_timer">Timer bewerken</string>
-    <string name="btn_save_changes">Opslaan</string>
 
     <!-- Notification -->
     <string name="notification_channel_name">Timer</string>
@@ -150,6 +149,7 @@
     <string name="deleted_page_confirm">Sluiten</string>
     <string name="toast_update_error">Kon timer niet bijwerken</string>
     <string name="toast_start_in_future">De starttijd kan niet in de toekomst liggen.</string>
+    <string name="toast_end_before_start">De eindtijd moet na de starttijd liggen.</string>
 
     <!-- Additional New Strings -->
     <string name="warn_already_running_title">Timer is al actief</string>
@@ -209,6 +209,7 @@
     <string name="title_select_end_time">Eindtijd kiezen</string>
     <string name="title_info">Informatie</string>
     <string name="error_not_signed_in">Niet aangemeld bij Notion. Meld je aan in Instellingen.</string>
+    <string name="error_no_connection">Geen verbinding. Controleer je internetverbinding en probeer het opnieuw.</string>
     <string name="error_stop_from_notification_failed">Stoppen mislukt. Open de app om het opnieuw te proberen</string>
     <string name="section_expanded">Uitgevouwen</string>
     <string name="section_collapsed">Ingevouwen</string>

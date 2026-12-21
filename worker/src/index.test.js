@@ -147,6 +147,15 @@ test('refresh passes Notion\'s new token pair back, and invalid_grant as a 400',
   assert.equal((await handleRequest(post('/refresh', {}), env, down.fetchImpl)).status, 400);
 });
 
+test('only a refused sign-in is a 400: rate limits and trouble with this server\'s own key are not', async () => {
+  // The apps sign the user out on a 400.
+  for (const [status, body] of [[429, { error: 'rate_limited' }], [401, { error: 'invalid_client' }], [400, { error: 'invalid_client' }], [403, {}], [404, {}]]) {
+    const notion = fakeNotion(status, body);
+    const response = await handleRequest(post('/refresh', { refresh_token: 'old' }), env, notion.fetchImpl);
+    assert.equal(response.status, 502, `${status} ${JSON.stringify(body)}`);
+  }
+});
+
 test('anything else is not found', async () => {
   assert.equal((await handleRequest(get('/'), env)).status, 404);
   assert.equal((await handleRequest(get('/token'), env)).status, 404);

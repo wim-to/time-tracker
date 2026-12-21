@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import to.wim.timetracker.R
@@ -185,7 +186,7 @@ fun WorkspaceModal(
             when {
                 state.databasesLoading -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 state.databasesError != null -> Text(
-                    state.databasesError,
+                    LocalResources.current.readableError(state.databasesError),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -218,7 +219,7 @@ fun WorkspaceModal(
                         Text(stringResource(R.string.loading_properties), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
-                    state.schemaError != null -> Text(state.schemaError, color = MaterialTheme.colorScheme.error)
+                    state.schemaError != null -> Text(LocalResources.current.readableError(state.schemaError), color = MaterialTheme.colorScheme.error)
                     else -> SchemaFields(
                         schema = state.schema,
                         dateProp = state.timeEntryDateProp,

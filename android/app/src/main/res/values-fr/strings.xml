@@ -27,6 +27,7 @@
     <string name="toast_signed_in">Connecté à %1$s.</string>
     <string name="toast_signed_out">Déconnecté de Notion.</string>
     <string name="toast_sign_in_failed">La connexion a échoué</string>
+    <string name="toast_sign_in_account_unknown">Notion n\'a pas indiqué de quel compte il s\'agit, vous n\'êtes donc pas connecté. Réessayez.</string>
     <string name="toast_sign_in_expired">Votre connexion à Notion a expiré. Reconnectez-vous dans les Paramètres.</string>
     <string name="label_workspaces">Espaces de travail</string>
     <string name="no_workspaces_yet">Aucun espace de travail.</string>
@@ -125,8 +126,6 @@
 
     <!-- Edit running timer -->
     <string name="hint_timer_title">Titre du minuteur…</string>
-    <string name="title_edit_timer">Modifier le minuteur</string>
-    <string name="btn_save_changes">Enregistrer</string>
 
     <!-- Notification -->
     <string name="notification_channel_name">Minuteur</string>
@@ -150,6 +149,7 @@
     <string name="deleted_page_confirm">Fermer</string>
     <string name="toast_update_error">Impossible de mettre à jour le minuteur</string>
     <string name="toast_start_in_future">L\'heure de début ne peut pas être dans le futur.</string>
+    <string name="toast_end_before_start">L\'heure de fin doit être après l\'heure de début.</string>
 
     <!-- Additional New Strings -->
     <string name="warn_already_running_title">Minuteur déjà en cours</string>
@@ -210,6 +210,7 @@
     <string name="title_select_end_time">Choisir l\'heure de fin</string>
     <string name="title_info">Informations</string>
     <string name="error_not_signed_in">Non connecté à Notion. Connectez-vous dans les Paramètres.</string>
+    <string name="error_no_connection">Connexion impossible. Vérifiez votre connexion Internet et réessayez.</string>
     <string name="error_stop_from_notification_failed">Échec de l\'arrêt. Ouvrez l\'application pour réessayer</string>
     <string name="section_expanded">Développé</string>
     <string name="section_collapsed">Réduit</string>

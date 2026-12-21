@@ -98,3 +98,41 @@ Windows records the account of existing settings at start (`recordAccountOfSetti
 
 ## Could not check
 Android build, lint and unit tests (not run); Electron runtime behaviour (`app.getName()`, DevTools shortcuts, installer); Cloudflare dashboard settings (secrets, rate limiting rules, observability/logs); restrictions on the Firebase Web API key in `google-services.json`; real Notion `/users/me` and date responses (offsets, `time_zone`); push delivery ordering on devices; visual layout (no device or window was rendered).
+
+
+# Second round (2026-12-21)
+
+Focus: settings sync, damaged data, and one account's or device's data reaching another. All CONFIRMED by a failing test or by tracing the code, all FIXED unless noted.
+
+| Id | Title | Area | Severity | Status |
+| --- | --- | --- | --- | --- |
+| R2-1 | Settings changed on two devices: the later push replaced everything, the other device's workspaces and presets were lost | sync, both apps and worker | High | FIXED |
+| R2-2 | Saving a running entry wrote every field and put old values over changes made in Notion or on the other device | both | High | FIXED |
+| R2-3 | A setting changed while another account was signing in could be stored and synced as the new account's | Windows | High | FIXED |
+| R2-4 | Late answers for the previous account could show or be stored after a switch or sign-out | Android | High | FIXED |
+| R2-5 | A damaged settings file kept the app from starting | Windows | High | FIXED |
+| R2-6 | Notion limiting requests, or a server problem, during token renewal signed the user out | worker | Medium | FIXED |
+| R2-7 | A device with a slow clock dated its changes before what they were made on, so they were lost | both | Medium | FIXED |
+| R2-8 | Quick successive saves could reach Notion in the wrong order | both | Medium | FIXED |
+| R2-9 | Requests without a time limit could hang the app or hold up later ones | both | Medium | FIXED |
+| R2-10 | Titles and texts over 2000 characters were refused by Notion | both | Medium | FIXED |
+| R2-11 | A temporary link to a file kept in Notion was copied into new entries and presets | both | Medium | FIXED |
+| R2-12 | The phone kept showing, and could stop again, a timer already stopped or switched on Windows, overwriting its end time | Android | High | FIXED |
+| R2-13 | An edit waiting behind another save was dropped when switching timers | both | Medium | FIXED (review) |
+| R2-14 | "Stop and start new" dropped unsaved edits | Android | Medium | FIXED (review) |
+| R2-15 | "Stop and start new" could stop the old timer and not start the new one | Windows | Medium | FIXED (review) |
+| R2-16 | A field Notion refuses blocked every way of stopping | both | Medium | FIXED (review) |
+| R2-17 | An expired sign-in left a timer notification whose Stop could not work | Android | Low | FIXED (review) |
+| R2-18 | Without a connection both apps showed technical English text in every language | visual | Medium | FIXED |
+| R2-19 | A description or required field Notion refuses (renamed there) kept a timer from ever being stopped, and took valid edits in the same save with it | functional | High | FIXED |
+| R2-20 | Edits typed just before switching to another running timer were dropped | functional | Medium | FIXED |
+| R2-21 | Android: a finished save for one timer could drop an unsaved edit of another | functional | Medium | FIXED |
+| R2-22 | Android: a timer switched to on Windows showed empty fields and refused Stop | functional | Medium | FIXED |
+| R2-23 | Android: a late "page deleted" answer for one timer could clear another running one | functional | Low | FIXED |
+| R2-24 | Android: Stop in the notification ignored edits that weren't saved yet | functional | Low | FIXED |
+
+Earlier findings: TT-6, TT-7, TT-9, TT-10, TT-11, TT-12 and TT-14 are now FIXED. TT-13 is WON'T FIX: it can only cancel a sign-in that is then started again, and the code exchange stays protected by PKCE. TT-15, TT-16 (a running entry with only a date can't be timed) and TT-17 stay OPEN, Low.
+
+Checks: gitleaks over the full history found only the two Firebase client keys in `google-services.json`, which are public by design. OSV-Scanner could not reach its database from the audit machine; `npm audit` was used instead: in the shipped Windows app one moderate advisory (`semver`, through `electron-updater`, slow on hostile version text, which only this repository's own releases supply), the others are in the tools that build the installer.
+
+Screens: the Windows UI was rendered at its real size with test data, signed out, empty, loading, offline, running, dialogs, in light and dark, with long German and French texts. No overflow, no controls without a name, no console errors. The Android screens were reviewed in code only.

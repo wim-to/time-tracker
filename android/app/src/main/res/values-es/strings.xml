@@ -27,6 +27,7 @@
     <string name="toast_signed_in">Sesión iniciada en %1$s.</string>
     <string name="toast_signed_out">Sesión de Notion cerrada.</string>
     <string name="toast_sign_in_failed">No se pudo iniciar sesión</string>
+    <string name="toast_sign_in_account_unknown">Notion no indicó qué cuenta es esta, así que no has iniciado sesión. Inténtalo de nuevo.</string>
     <string name="toast_sign_in_expired">Tu sesión de Notion ha caducado. Vuelve a iniciar sesión en Ajustes.</string>
     <string name="label_workspaces">Espacios de trabajo</string>
     <string name="no_workspaces_yet">No hay espacios de trabajo aún.</string>
@@ -125,8 +126,6 @@
 
     <!-- Edit running timer -->
     <string name="hint_timer_title">Título del temporizador…</string>
-    <string name="title_edit_timer">Editar temporizador</string>
-    <string name="btn_save_changes">Guardar</string>
 
     <!-- Notification -->
     <string name="notification_channel_name">Temporizador</string>
@@ -150,6 +149,7 @@
     <string name="deleted_page_confirm">Cerrar</string>
     <string name="toast_update_error">No se pudo actualizar el temporizador</string>
     <string name="toast_start_in_future">La hora de inicio no puede estar en el futuro.</string>
+    <string name="toast_end_before_start">La hora de fin debe ser posterior a la de inicio.</string>
 
     <!-- Additional New Strings -->
     <string name="warn_already_running_title">Temporizador activo</string>
@@ -210,6 +210,7 @@
     <string name="title_select_end_time">Elegir hora de fin</string>
     <string name="title_info">Información</string>
     <string name="error_not_signed_in">No has iniciado sesión en Notion. Inicia sesión en Ajustes.</string>
+    <string name="error_no_connection">No se puede conectar. Comprueba tu conexión a Internet e inténtalo de nuevo.</string>
     <string name="error_stop_from_notification_failed">Error al detener: abra la aplicación para reintentar</string>
     <string name="section_expanded">Desplegado</string>
     <string name="section_collapsed">Contraído</string>

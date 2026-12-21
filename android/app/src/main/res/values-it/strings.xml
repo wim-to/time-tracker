@@ -27,6 +27,7 @@
     <string name="toast_signed_in">Accesso effettuato a %1$s.</string>
     <string name="toast_signed_out">Disconnesso da Notion.</string>
     <string name="toast_sign_in_failed">Accesso non riuscito</string>
+    <string name="toast_sign_in_account_unknown">Notion non ha indicato di quale account si tratta, quindi l\'accesso non è avvenuto. Riprova.</string>
     <string name="toast_sign_in_expired">Il tuo accesso a Notion è scaduto. Accedi di nuovo nelle Impostazioni.</string>
     <string name="label_workspaces">Spazi di lavoro</string>
     <string name="no_workspaces_yet">Nessuno spazio di lavoro.</string>
@@ -125,8 +126,6 @@
 
     <!-- Edit running timer -->
     <string name="hint_timer_title">Titolo del timer…</string>
-    <string name="title_edit_timer">Modifica timer</string>
-    <string name="btn_save_changes">Salva</string>
 
     <!-- Notification -->
     <string name="notification_channel_name">Timer</string>
@@ -150,6 +149,7 @@
     <string name="deleted_page_confirm">Chiudi</string>
     <string name="toast_update_error">Impossibile aggiornare il timer</string>
     <string name="toast_start_in_future">L\'ora di inizio non può essere nel futuro.</string>
+    <string name="toast_end_before_start">L\'ora di fine deve essere successiva a quella di inizio.</string>
 
     <!-- Additional New Strings -->
     <string name="warn_already_running_title">Timer già attivo</string>
@@ -210,6 +210,7 @@
     <string name="title_select_end_time">Scegli ora di fine</string>
     <string name="title_info">Informazioni</string>
     <string name="error_not_signed_in">Accesso a Notion non effettuato. Accedi nelle Impostazioni.</string>
+    <string name="error_no_connection">Impossibile connettersi. Controlla la connessione a Internet e riprova.</string>
     <string name="error_stop_from_notification_failed">Arresto non riuscito: apri l\'app per riprovare</string>
     <string name="section_expanded">Espanso</string>
     <string name="section_collapsed">Compresso</string>

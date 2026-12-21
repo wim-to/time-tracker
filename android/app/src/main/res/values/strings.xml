@@ -27,6 +27,7 @@
     <string name="toast_signed_in">Signed in to %1$s.</string>
     <string name="toast_signed_out">Signed out of Notion.</string>
     <string name="toast_sign_in_failed">Sign-in failed</string>
+    <string name="toast_sign_in_account_unknown">Notion didn\'t say which account this is, so you are not signed in. Try again.</string>
     <string name="toast_sign_in_expired">Your Notion sign-in has expired. Sign in again in Settings.</string>
     <string name="label_workspaces">Workspaces</string>
     <string name="no_workspaces_yet">No workspaces yet.</string>
@@ -125,8 +126,6 @@
 
     <!-- Edit running timer -->
     <string name="hint_timer_title">Timer title…</string>
-    <string name="title_edit_timer">Edit timer</string>
-    <string name="btn_save_changes">Save</string>
 
     <!-- Notification -->
     <string name="notification_channel_name">Timer</string>
@@ -150,6 +149,7 @@
     <string name="deleted_page_confirm">Close</string>
     <string name="toast_update_error">Could not update timer</string>
     <string name="toast_start_in_future">The start time can\'t be in the future.</string>
+    <string name="toast_end_before_start">The end time must be after the start time.</string>
 
     <!-- Additional New Strings -->
     <string name="warn_already_running_title">Timer already running</string>
@@ -209,6 +209,7 @@
     <string name="title_select_end_time">Select end time</string>
     <string name="title_info">Information</string>
     <string name="error_not_signed_in">Not signed in to Notion. Sign in in Settings.</string>
+    <string name="error_no_connection">Can\'t connect. Check your internet connection and try again.</string>
     <string name="error_stop_from_notification_failed">Stopping failed. Open the app to try again</string>
     <string name="section_expanded">Expanded</string>
     <string name="section_collapsed">Collapsed</string>

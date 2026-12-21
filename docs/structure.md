@@ -42,6 +42,7 @@ time-tracker/
 │   │   ├── trayMenu.cjs              Tray menu text (preset labels), unit tested
 │   │   ├── accountData.cjs           Whose the workspaces in the settings file are; sets them aside when another Notion account signs in, unit tested
 │   │   ├── notionAuth.cjs            "Sign in with Notion" (browser + local callback) and token renewal, unit tested
+│   │   ├── settingsFile.cjs          Opens the settings file; a damaged one is set aside instead of stopping the app, unit tested
 │   │   ├── settingsSync.cjs          Settings sync with the worker (token renewal on 401), unit tested
 │   │   ├── timerPush.cjs             Tells the worker when the active timer starts, changes or stops (for the phones), unit tested
 │   │   ├── notionTokens.cjs          The Notion sign-in encrypted at rest with safeStorage (DPAPI), unit tested
@@ -66,7 +67,7 @@ time-tracker/
 │       │   ├── schema.js             Pick properties/options from a database schema
 │       │   ├── presets.js            Guarantee every preset has a title
 │       │   ├── color.js              Workspace colour light/dark variants with contrast
-│       │   ├── errors.js             Strip IPC noise from error messages
+│       │   ├── errors.js             Readable error messages, and what an error means (no connection, page gone, value refused)
 │       │   └── i18n.js               Locale resolution and t()
 │       └── locales/                  en-GB, nl-BE, fr, de, es, it
 └── android/                          Android app (Gradle project root)
@@ -98,18 +99,18 @@ time-tracker/
             │   ├── ShortcutHelper.kt         Preset launcher shortcuts
             │   ├── LocaleHelper.kt           In-app language override
             │   ├── data/
-            │   │   ├── api/                  NotionClient (HTTP), AuthClient (sign-in server, PKCE), SyncClient (settings sync), DeviceClient (push registration), NotionJson (JSON helpers), SyncPayloadJson (sync payload)
-            │   │   ├── models/Models.kt      Workspace, PropertyMap, Preset, ActiveTimer, SyncPayload, … (plus ShortcutIconColor: launcher shortcut colour)
-            │   │   └── repository/           SettingsRepository, NotionRepository, NotionSession (sign-in, token renewal), SettingsSyncer + SyncDecision (settings sync), PushRegistrar + RemoteTimer (timer notifications from Windows), AccountOwner (AccountSwitch: data of one Notion account is removed when another signs in), StopRequirements + StopStart (what a stop checks first, and the start it writes)
+            │   │   ├── api/                  NotionClient (HTTP), AuthClient (sign-in server, PKCE), SyncClient (settings sync), DeviceClient (push registration), NotionErrors (what an error means), NotionJson (JSON helpers), SyncPayloadJson (sync payload)
+            │   │   ├── models/Models.kt      Workspace, PropertyMap, Preset, ActiveTimer, SyncPayload, … (plus NotionValues: property values to and from text, and ShortcutIconColor: launcher shortcut colour)
+            │   │   └── repository/           SettingsRepository, NotionRepository, NotionSession (sign-in, token renewal), SettingsSyncer + SyncDecision + SyncMerge (settings sync), PushRegistrar + RemoteTimer (timer notifications from Windows), AccountOwner (AccountSwitch: data of one Notion account is removed when another signs in), StopRequirements + StopStart (what a stop checks first, and the start it writes)
             │   ├── service/
             │   │   ├── TimerForegroundService.kt
             │   │   └── TimerPushService.kt   Firebase messages: a timer from Windows shows its notification here
             │   ├── ui/
             │   │   ├── SettingsPage.kt       The pages of Settings and their routes
             │   │   ├── screens/              TimerScreen, SettingsScreen (the list of pages and each page)
-            │   │   ├── components/           WorkspaceModal, EditTimerModal, ExtraFieldInput, SearchableDropdown
+            │   │   ├── components/           WorkspaceModal, ExtraFieldInput, SearchableDropdown, ErrorText (readable error messages)
             │   │   └── theme/                Material 3 theme, workspace colours, shared design kit (Motion, Shapes, SystemBars, Tiles, TopBars, SettingsKit, EmptyState)
-            │   └── viewmodel/                TimerViewModel, SettingsViewModel
+            │   └── viewmodel/                TimerViewModel, SettingsViewModel, TimerDetails (which fields of the running entry changed), ClockTimes (times of day in the phone's time zone)
             └── res/
                 ├── drawable/, mipmap-anydpi-v26/   Generated launcher icon layers
                 ├── values*/                        Strings (en + nl, fr, de, es, it), colours, themes

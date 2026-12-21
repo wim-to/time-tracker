@@ -65,3 +65,21 @@ test('only sensible payloads are accepted from the renderer', () => {
   assert.equal(isSyncPayload(P), true);
   for (const bad of [null, [], 'x', { updatedAt: 1, workspaces: [] }, { updatedAt: 'x' }]) assert.equal(isSyncPayload(bad), false);
 });
+
+test('a push names the copy its changes were based on', async () => {
+  const s = server([200, { accepted: true, payload: P }], [200, { accepted: true, payload: P }]);
+  const sync = createSettingsSync({ auth: auth('tok'), serverUrl: SERVER, fetchImpl: s.fetchImpl });
+  await sync.put(P, '2026-10-30T10:00:00.000Z');
+  await sync.put(P, null);
+  assert.deepEqual(s.calls.map((c) => c.body.base), ['2026-10-30T10:00:00.000Z', null]);
+});
+
+test('a sync server that never answers does not keep the app waiting', async () => {
+  const fetchImpl = (_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason));
+  });
+  const keepAlive = setTimeout(() => {}, 1000);
+  const sync = createSettingsSync({ auth: auth('tok'), serverUrl: SERVER, fetchImpl, timeoutMs: 10 });
+  await assert.rejects(sync.get(), /sync server/);
+  clearTimeout(keepAlive);
+});

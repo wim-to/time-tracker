@@ -1,18 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { syncDecision } from './syncDecision.js';
+import { mergeSettings, nextStamp, sameSettings, syncDecision } from './syncDecision.js';
 
 const T1 = '2026-10-31T10:00:00.000Z';
 const T2 = '2026-10-31T11:00:00.000Z';
+const T3 = '2026-10-31T12:00:00.000Z';
 
 test('newer settings on the server are pulled', () => {
   assert.equal(syncDecision({ settingsUpdatedAt: T1, lastSyncedUpdatedAt: T1, hasSettings: true }, { updatedAt: T2 }), 'pull');
   assert.equal(syncDecision({ settingsUpdatedAt: null, lastSyncedUpdatedAt: null, hasSettings: false }, { updatedAt: T1 }), 'pull');
 });
 
-test('local edits the server does not have yet are pushed', () => {
+test('local edits made on the copy the server still has are pushed', () => {
   assert.equal(syncDecision({ settingsUpdatedAt: T2, lastSyncedUpdatedAt: T1, hasSettings: true }, { updatedAt: T1 }), 'push');
-  assert.equal(syncDecision({ settingsUpdatedAt: T2, lastSyncedUpdatedAt: null, hasSettings: true }, { updatedAt: T1 }), 'push');
+  // Deleting the last workspace is an edit like any other.
+  assert.equal(syncDecision({ settingsUpdatedAt: T2, lastSyncedUpdatedAt: T1, hasSettings: false }, { updatedAt: T1 }), 'push');
+  // A slow clock doesn't make an edit disappear.
+  assert.equal(syncDecision({ settingsUpdatedAt: T1, lastSyncedUpdatedAt: T2, hasSettings: true }, { updatedAt: T2 }), 'push');
+});
+
+test('edits on both sides are merged, whichever is newer', () => {
+  assert.equal(syncDecision({ settingsUpdatedAt: T3, lastSyncedUpdatedAt: T1, hasSettings: true }, { updatedAt: T2 }), 'merge');
+  assert.equal(syncDecision({ settingsUpdatedAt: T2, lastSyncedUpdatedAt: T1, hasSettings: true }, { updatedAt: T3 }), 'merge');
+  // Never synced here, with workspaces of its own.
+  assert.equal(syncDecision({ settingsUpdatedAt: T2, lastSyncedUpdatedAt: null, hasSettings: true }, { updatedAt: T1 }), 'merge');
+  assert.equal(syncDecision({ settingsUpdatedAt: null, lastSyncedUpdatedAt: null, hasSettings: true }, { updatedAt: T1 }), 'merge');
+});
+
+test('a new device where only the theme or language was changed takes the synced settings', () => {
+  // Its newer date used to win, and its empty workspace list wiped everyone's.
+  assert.equal(syncDecision({ settingsUpdatedAt: T2, lastSyncedUpdatedAt: null, hasSettings: false }, { updatedAt: T1 }), 'pull');
 });
 
 test('an empty server gets the settings of this device', () => {
@@ -27,4 +44,98 @@ test('a new install with nothing to share never pushes', () => {
 
 test('in step: nothing to do', () => {
   assert.equal(syncDecision({ settingsUpdatedAt: T1, lastSyncedUpdatedAt: T1, hasSettings: true }, { updatedAt: T1 }), 'none');
+});
+
+test('a server copy with an older date than the one this device is in step with is taken', () => {
+  // The copy was deleted and another device stored its own since.
+  assert.equal(syncDecision({ settingsUpdatedAt: T2, lastSyncedUpdatedAt: T2, hasSettings: true }, { updatedAt: T1 }), 'pull');
+});
+
+// ---- mergeSettings ----
+
+const preset = (id, name = id) => ({ id, name, pageTitle: '', extraValues: {} });
+const ws = (id, extra = {}) => ({ id, name: id, presets: [], ...extra });
+const settings = (updatedAt, workspaces, extra = {}) => ({ updatedAt, workspaces, theme: 'auto', locale: 'system', ...extra });
+
+test('a merge keeps what each side changed since they were last in step', () => {
+  const base = settings(T1, [ws('a'), ws('b')]);
+  const local = settings(T3, [ws('a', { name: 'A here' }), ws('b')], { theme: 'dark' });
+  const remote = settings(T2, [ws('a'), ws('b', { name: 'B there', presets: [preset('p')] }), ws('c')], { locale: 'nl' });
+  const merged = mergeSettings(base, local, remote);
+  assert.deepEqual(merged.workspaces, [ws('a', { name: 'A here' }), ws('b', { name: 'B there', presets: [preset('p')] }), ws('c')]);
+  assert.equal(merged.theme, 'dark');
+  assert.equal(merged.locale, 'nl');
+});
+
+test('presets added on both sides to the same workspace are all kept', () => {
+  const base = settings(T1, [ws('a', { presets: [preset('p1')] })]);
+  const local = settings(T3, [ws('a', { presets: [preset('p1'), preset('p2')] })]);
+  const remote = settings(T2, [ws('a', { presets: [preset('p1'), preset('p3')] })]);
+  assert.deepEqual(mergeSettings(base, local, remote).workspaces[0].presets.map((p) => p.id), ['p1', 'p2', 'p3']);
+});
+
+test('what one side deleted stays deleted, unless the other side changed it', () => {
+  const base = settings(T1, [ws('a'), ws('b'), ws('c')]);
+  const local = settings(T3, [ws('a')]);
+  const remote = settings(T2, [ws('a'), ws('b'), ws('c', { name: 'C changed' })]);
+  assert.deepEqual(mergeSettings(base, local, remote).workspaces.map((w) => w.id), ['a', 'c']);
+  assert.deepEqual(mergeSettings(base, remote, local).workspaces.map((w) => w.id), ['a', 'c']);
+});
+
+test('the same thing changed on both sides: the newer change wins', () => {
+  const base = settings(T1, [ws('a')]);
+  const older = settings(T2, [ws('a', { name: 'Older' })], { theme: 'light' });
+  const newer = settings(T3, [ws('a', { name: 'Newer' })], { theme: 'dark' });
+  for (const merged of [mergeSettings(base, older, newer), mergeSettings(base, newer, older)]) {
+    assert.equal(merged.workspaces[0].name, 'Newer');
+    assert.equal(merged.theme, 'dark');
+  }
+});
+
+test('without a copy from when they were last in step, nothing is dropped', () => {
+  const local = settings(T3, [ws('a', { presets: [preset('p1')] }), ws('mine')]);
+  const remote = settings(T2, [ws('theirs'), ws('a', { presets: [preset('p2')] })]);
+  const merged = mergeSettings(null, local, remote);
+  assert.deepEqual(merged.workspaces.map((w) => w.id), ['a', 'mine', 'theirs']);
+  assert.deepEqual(merged.workspaces[0].presets.map((p) => p.id), ['p1', 'p2']);
+});
+
+test('a new order of the workspaces survives a merge', () => {
+  const base = settings(T1, [ws('a'), ws('b')]);
+  const local = settings(T3, [ws('a', { name: 'A here' }), ws('b')]);
+  const remote = settings(T2, [ws('b'), ws('a')]);
+  assert.deepEqual(mergeSettings(base, local, remote).workspaces.map((w) => w.name), ['b', 'A here']);
+});
+
+test('a setting the other side does not know (an older app) is not lost', () => {
+  const merged = mergeSettings(null, settings(T2, [], { timeFormat: '12h' }), settings(T3, []));
+  assert.equal(merged.timeFormat, '12h');
+});
+
+test('an app writing the same workspace a little differently is not a change', () => {
+  const base = settings(T1, [ws('a')]);
+  const local = settings(T2, [ws('a', { name: 'Renamed here' })]);
+  // The other app only changed the theme, but writes every field out.
+  const remote = settings(T3, [ws('a', { color: '', descriptionRequired: false, extraProps: [] })], { theme: 'dark' });
+  const merged = mergeSettings(base, local, remote);
+  assert.equal(merged.workspaces[0].name, 'Renamed here');
+  assert.equal(merged.theme, 'dark');
+});
+
+test('sameSettings ignores the date and the order of fields', () => {
+  assert.equal(sameSettings({ updatedAt: T1, workspaces: [{ id: 'a', name: 'A' }], theme: 'dark' }, { theme: 'dark', workspaces: [{ name: 'A', id: 'a' }], updatedAt: T2 }), true);
+  assert.equal(sameSettings(settings(T1, [ws('a')]), settings(T1, [ws('b')])), false);
+});
+
+// ---- nextStamp ----
+
+test('a new date is always later than the ones it follows', () => {
+  const now = Date.parse(T2);
+  assert.equal(nextStamp(now, T1, null), T2);
+  // This device's clock is a few minutes slow.
+  assert.equal(nextStamp(now, T1, '2026-10-31T11:05:00.000Z'), '2026-10-31T11:05:00.001Z');
+});
+
+test('a date far in the future is not followed: the server refuses those', () => {
+  assert.equal(nextStamp(Date.parse(T2), '2031-01-01T00:00:00.000Z', 'nonsense'), T2);
 });

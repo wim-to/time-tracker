@@ -134,7 +134,7 @@ It does **not** copy your Notion sign-in or device-only options (**Keep window o
 
 Sync is on by default: sign in with the same Notion account in the same workspace on each device, and the settings follow. A new device with no workspaces takes them from the server. To stop it on one device: **Settings** › **Sync** › switch off **Sync settings between my devices**. **Delete synced settings** removes the copy on the server and turns sync off on that device.
 
-Changes reach other devices within about a minute. If the same settings changed on two devices, the most recent save wins as a whole.
+Changes reach other devices within about a minute. Changes made on two devices at the same time are both kept; only if both changed the very same thing, the most recent change wins.
 
 ## 6. Other settings
 

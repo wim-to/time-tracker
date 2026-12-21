@@ -8,7 +8,7 @@ const FIRST_CHECK_MS = 30 * 1000;
 
 /** Only the real, installed Windows app updates itself: not the Dev build and not `npm run dev`. */
 function updatesEnabled({ isPackaged, name, platform }) {
-  return isPackaged === true && platform === 'win32' && typeof name === 'string' && !name.endsWith('-dev');
+  return isPackaged === true && platform === 'win32' && typeof name === 'string' && !/[- ]dev$/i.test(name);
 }
 
 /** Keeps only a plain version string such as "1.2.3" for the page. */

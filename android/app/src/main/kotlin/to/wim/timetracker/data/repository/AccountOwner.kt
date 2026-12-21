@@ -7,11 +7,19 @@ package to.wim.timetracker.data.repository
  */
 data class AccountKey(val workspaceId: String, val userId: String?) {
     /**
-     * False only when the two are known to differ. An unknown user counts as the same one, so a
-     * hiccup while asking Notion never throws away the settings of the person who signs in again.
+     * False only when the two are known to differ. An unknown user counts as the same one, so
+     * settings are never thrown away on a guess ([mayBelongToSomeoneElse] stops the sign-in then).
      */
     fun sameAccountAs(other: AccountKey): Boolean =
         workspaceId == other.workspaceId && (userId == null || other.userId == null || userId == other.userId)
+
+    /**
+     * True when this account's data is on the phone and [signedIn] is in the same Notion workspace,
+     * but Notion didn't say as whom. Keeping the data could show it to a colleague, removing it
+     * could take it from its owner, so signing in has to wait until Notion answers.
+     */
+    fun mayBelongToSomeoneElse(signedIn: AccountKey?): Boolean =
+        signedIn != null && userId != null && signedIn.userId == null && signedIn.workspaceId == workspaceId
 
     fun encode(): String = "$workspaceId:${userId.orEmpty()}"
 

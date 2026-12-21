@@ -4,7 +4,9 @@ import to.wim.timetracker.data.models.SyncPayload
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -19,7 +21,11 @@ interface SyncApi {
     /** The stored settings, or null when there are none yet. */
     suspend fun get(): SyncPayload?
 
-    suspend fun put(payload: SyncPayload): PushResult
+    /**
+     * Stores [payload]. [base] is the date of the stored copy it was made on (null: there was
+     * none); when the server holds another one by now, it refuses and returns that.
+     */
+    suspend fun put(payload: SyncPayload, base: String?): PushResult
 
     suspend fun delete()
 }
@@ -33,13 +39,18 @@ class SyncClient(
     private val auth: NotionAuth,
     private val baseUrl: String = AuthServer.URL,
 ) : SyncApi {
-    private val httpClient = OkHttpClient.Builder().build()
+    private val httpClient = OkHttpClient.Builder().callTimeout(CALL_TIMEOUT).build()
     private val jsonType = "application/json".toMediaType()
 
-    override suspend fun get(): SyncPayload? = payloadOf(request("GET", null).second)
+    override suspend fun get(): SyncPayload? {
+        val data = request("GET", null).second
+        // Not the server's answer: must not read as "nothing stored yet", which would push.
+        if ("payload" !in data) throw Exception("Settings sync failed (unreadable answer)")
+        return payloadOf(data)
+    }
 
-    override suspend fun put(payload: SyncPayload): PushResult {
-        val (status, data) = request("PUT", "{\"payload\":${encodeSyncPayload(payload)}}")
+    override suspend fun put(payload: SyncPayload, base: String?): PushResult {
+        val (status, data) = request("PUT", putBody(payload, base))
         return parsePush(status, data)
     }
 
@@ -78,9 +89,18 @@ class SyncClient(
     }
 
     companion object {
-        /** The payload in a server answer, or null. Plain, so it is unit tested. */
-        fun payloadOf(data: JsonObject): SyncPayload? =
-            (data["payload"] as? JsonObject)?.let { decodeSyncPayload(it.toString()) }
+        fun putBody(payload: SyncPayload, base: String?): String =
+            JsonObject(mapOf("payload" to syncPayloadToJson(payload), "base" to JsonPrimitive(base))).toString()
+
+        /**
+         * The payload in a server answer, or null when nothing is stored. One this version can't
+         * read is an error: taking it for "nothing stored" would overwrite it. Plain, so it is
+         * unit tested.
+         */
+        fun payloadOf(data: JsonObject): SyncPayload? {
+            val stored = data["payload"]?.takeIf { it !is JsonNull } ?: return null
+            return decodeSyncPayload(stored.toString()) ?: throw Exception("Settings sync failed (unreadable settings)")
+        }
 
         fun parsePush(status: Int, data: JsonObject): PushResult =
             PushResult(accepted = status == 200 && data.stringOrNull("accepted") == "true", payload = payloadOf(data))

@@ -19,7 +19,7 @@ class DeviceClient(
     private val auth: NotionAuth,
     private val baseUrl: String = AuthServer.URL,
 ) : DeviceApi {
-    private val httpClient = OkHttpClient.Builder().build()
+    private val httpClient = OkHttpClient.Builder().callTimeout(CALL_TIMEOUT).build()
 
     override suspend fun register(pushToken: String) {
         var token = auth.token()

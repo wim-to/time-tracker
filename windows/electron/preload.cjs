@@ -9,8 +9,17 @@ ipcRenderer.on('tray:apply-preset', (_event, data) => {
   else pendingPresets.push(data);
 });
 
+// Which Notion account the settings the page has are from (accountData.cjs). It goes back with
+// every change, so one made just before another account signed in isn't taken as that account's.
+let settingsVersion = null;
+async function getSettings() {
+  const { settings, version } = await ipcRenderer.invoke('store:get');
+  settingsVersion = version;
+  return settings;
+}
+
 contextBridge.exposeInMainWorld('notionAPI', {
-  getSettings: () => ipcRenderer.invoke('store:get'),
+  getSettings: getSettings,
   getNotionAccount: () => ipcRenderer.invoke('auth:get'),
   signIn: () => ipcRenderer.invoke('auth:signIn'),
   cancelSignIn: () => ipcRenderer.invoke('auth:cancelSignIn'),
@@ -20,7 +29,7 @@ contextBridge.exposeInMainWorld('notionAPI', {
     ipcRenderer.on('auth:changed', listener);
     return () => ipcRenderer.removeListener('auth:changed', listener);
   },
-  saveSettings: (data) => ipcRenderer.invoke('store:set', data),
+  saveSettings: (data) => ipcRenderer.invoke('store:set', data, settingsVersion),
   searchDatabases: () => ipcRenderer.invoke('notion:searchDatabases'),
   getDatabaseSchema: (dbId) => ipcRenderer.invoke('notion:getDatabaseSchema', dbId),
   fetchDatabasePages: (dbId) => ipcRenderer.invoke('notion:fetchDatabasePages', dbId),
@@ -35,8 +44,8 @@ contextBridge.exposeInMainWorld('notionAPI', {
   updatePage: (pageId, properties) => ipcRenderer.invoke('notion:updatePage', pageId, properties),
   getPageProperties: (pageId) => ipcRenderer.invoke('notion:getPageProperties', pageId),
   getSyncedSettings: () => ipcRenderer.invoke('sync:get'),
-  putSyncedSettings: (payload) => ipcRenderer.invoke('sync:put', payload),
-  deleteSyncedSettings: () => ipcRenderer.invoke('sync:delete'),
+  putSyncedSettings: (payload, base) => ipcRenderer.invoke('sync:put', payload, base, settingsVersion),
+  deleteSyncedSettings: () => ipcRenderer.invoke('sync:delete', settingsVersion),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
   setAlwaysOnTop: (val) => ipcRenderer.invoke('window:alwaysOnTop', val),
   setStartWithWindows: (val) => ipcRenderer.invoke('window:startWithWindows', val),

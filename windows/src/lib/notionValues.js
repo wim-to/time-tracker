@@ -21,6 +21,11 @@ export const WRITABLE_EXTRA_TYPES = [
   'files',
 ];
 
+/** True for the temporary address of a file that is kept in Notion itself; it works for an hour. */
+export function isNotionHostedFile(value) {
+  return typeof value === 'string' && /^https:\/\/[^ ]*[?&]X-Amz-Signature=/i.test(value);
+}
+
 /** The neutral input value for a given property type. */
 export function emptyValueFor(type) {
   switch (type) {

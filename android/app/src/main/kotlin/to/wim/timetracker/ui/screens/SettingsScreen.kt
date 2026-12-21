@@ -25,6 +25,7 @@ import to.wim.timetracker.data.models.Workspace
 import androidx.activity.compose.BackHandler
 import to.wim.timetracker.ui.SettingsPage
 import to.wim.timetracker.ui.SettingsSummary
+import to.wim.timetracker.ui.components.readableError
 import to.wim.timetracker.ui.components.WorkspaceModal
 import to.wim.timetracker.ui.theme.ChoiceButtons
 import to.wim.timetracker.ui.theme.ChoiceSetting
@@ -108,11 +109,12 @@ fun SettingsScreen(
                 msg == "signed_out" -> resources.getString(R.string.toast_signed_out)
                 msg == "sync_deleted" -> resources.getString(R.string.toast_sync_deleted)
                 msg == "sign_in_expired" -> resources.getString(R.string.toast_sign_in_expired)
+                msg == "sign_in_failed:account_unknown" -> resources.getString(R.string.toast_sign_in_account_unknown)
                 msg.startsWith("sign_in_failed:") ->
-                    resources.getString(R.string.toast_sign_in_failed) + ": " + msg.substringAfter(":")
+                    resources.getString(R.string.toast_sign_in_failed) + ": " + resources.readableError(msg.substringAfter(":"))
                 msg.startsWith("workspace_added:") -> resources.getString(R.string.toast_workspace_added, msg.substringAfter(":"))
                 msg.startsWith("workspace_saved:") -> resources.getString(R.string.toast_workspace_saved, msg.substringAfter(":"))
-                else -> msg
+                else -> resources.readableError(msg)
             }
             // Dismiss the keyboard so the snackbar isn't hidden behind it.
             keyboardController?.hide()
@@ -422,7 +424,7 @@ private fun SyncPage(
             if (syncError != null) {
                 SettingsBlock {
                     Text(
-                        syncError,
+                        LocalResources.current.readableError(syncError),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error
                     )

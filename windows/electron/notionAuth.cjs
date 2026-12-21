@@ -75,13 +75,19 @@ function listenForCallback({ locale = () => 'en', timeoutMs = SIGN_IN_TIMEOUT_MS
     const code = url.searchParams.get('code');
     const state = url.searchParams.get('state');
     const ok = !!code && !!state;
+    const error = url.searchParams.get('error');
+    if (!ok && !error) {
+      // Not Notion's answer (another program trying ports, say): keep waiting for that.
+      res.writeHead(404).end();
+      return;
+    }
     res.writeHead(200, {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
       'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
     });
     res.end(callbackPage(locale(), ok));
-    finish(() => settle.resolve(ok ? { code, state } : { error: url.searchParams.get('error') || 'invalid_callback' }));
+    finish(() => settle.resolve(ok ? { code, state } : { error }));
   });
   function finish(action) {
     if (done) return;
@@ -105,6 +111,9 @@ function listenForCallback({ locale = () => 'en', timeoutMs = SIGN_IN_TIMEOUT_MS
   };
 }
 
+/** How long the sign-in server may take. Every Notion call waits for a renewal under way. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
 async function postJson(fetchImpl, url, body) {
   let response;
   try {
@@ -112,6 +121,7 @@ async function postJson(fetchImpl, url, body) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (err) {
     throw new Error(`Network error reaching the sign-in server: ${err.message}`, { cause: err });

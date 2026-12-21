@@ -28,7 +28,6 @@ class TimerForegroundService : Service() {
         const val NOTIFICATION_ID = 1001
         const val ACTION_START = "ACTION_START_TIMER"
         const val ACTION_STOP = "ACTION_STOP_TIMER"
-        const val ACTION_SYNC_TIMERS = "ACTION_SYNC_TIMERS"
         const val ACTION_TIMER_STOPPED = "to.wim.timetracker.TIMER_STOPPED"
         /** Opens the app from the notification's Stop while something required is missing. */
         const val ACTION_STOP_IN_APP = "to.wim.timetracker.STOP_IN_APP"
@@ -140,7 +139,12 @@ class TimerForegroundService : Service() {
         refreshLocalisedContext()
         when (intent?.action) {
             ACTION_START -> {
+                val shownPageId = pageId
                 pageId = intent.getStringExtra(EXTRA_PAGE_ID) ?: ""
+                if (pageId != shownPageId) {
+                    stopRefused = false
+                    stopFailed = false
+                }
                 roundedStart = intent.getStringExtra(EXTRA_ROUNDED_START) ?: ""
                 workspaceName = intent.getStringExtra(EXTRA_WORKSPACE_NAME) ?: ""
                 description = intent.getStringExtra(EXTRA_DESCRIPTION) ?: ""
@@ -153,7 +157,6 @@ class TimerForegroundService : Service() {
                     timeEntryStatusDone = intent.getStringExtra(EXTRA_STATUS_DONE) ?: ""
                 )
 
-                stopRefused = false
                 val rawStart = intent.getStringExtra(EXTRA_RAW_START) ?: ""
                 // A start the app can't read (a date without a time, set by hand in Notion) must not
                 // crash the service, which would then crash again on every launch.
@@ -167,51 +170,50 @@ class TimerForegroundService : Service() {
             ACTION_STOP -> {
                 handleStop()
             }
-            ACTION_SYNC_TIMERS -> {
-                // Only the timer currently shown in the running view (the active timer)
-                // gets a permanent notification. Background running timers do not.
-                val activePageId = intent.getStringExtra("active_page_id")
-                if (activePageId != null) {
-                    pageId = activePageId
-                    roundedStart = intent.getStringExtra("active_start_iso") ?: ""
-                    startMillis = runCatching { parseIso(roundedStart) }.getOrDefault(0L)
-                    workspaceName = intent.getStringExtra("active_workspace_name") ?: ""
-                    description = intent.getStringExtra("active_title") ?: ""
-                    workspaceColor = intent.getStringExtra("active_workspace_color")
-                    roundingMinutes = intent.getIntExtra("active_rounding_minutes", 15)
-                } else {
-                    pageId = ""
-                    startMillis = 0L
-                }
-
-                if (pageId.isBlank()) {
-                    // This may have been launched via startForegroundService(); we must
-                    // promote to the foreground before stopping, otherwise the system
-                    // throws ForegroundServiceDidNotStartInTimeException and crashes the app.
-                    startForegroundCompat(buildNotification(0L))
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                    } else {
-                        @Suppress("DEPRECATION") stopForeground(true)
-                    }
-                    stopSelf()
-                } else {
-                    val elapsed = (System.currentTimeMillis() - startMillis) / 1000L
-                    startForegroundCompat(buildNotification(elapsed.coerceAtLeast(0L)))
-                    handler.removeCallbacks(ticker)
-                    handler.post(ticker)
-                }
-            }
+            // Android restarted the service after ending the app's process.
+            null -> restoreStoredTimer()
         }
         return START_STICKY
     }
 
+    /** The notification of the timer stored on the phone, or none when there is nothing to show. */
+    private fun restoreStoredTimer() {
+        serviceScope.launch {
+            val app = application as TimeTrackerApp
+            val timer = if (!app.notionSession.isSignedIn()) null else {
+                runCatching { app.settingsRepository.getActiveTimer() }.getOrNull()
+            }
+            val workspace = timer?.let {
+                runCatching { app.settingsRepository.getWorkspaces() }.getOrDefault(emptyList()).firstOrNull { w -> w.id == it.workspaceId }
+            }
+            // The app may have started a timer meanwhile.
+            if (pageId.isNotBlank()) return@launch
+            if (timer == null || workspace == null) {
+                stopSelf()
+                return@launch
+            }
+            // Android may refuse to show it while the app is in the background; opening the app brings it back.
+            runCatching {
+                onStartCommand(buildStartIntent(app, timer, workspace.name, workspace.roundingMinutes, workspace.color), 0, 0)
+            }.onFailure { e ->
+                android.util.Log.w("TimerForegroundService", "Could not show the timer again", e)
+                stopSelf()
+            }
+        }
+    }
+
+    /** True while a Stop is being sent, so a second tap doesn't write another end time. */
+    private var stopping = false
+
     private fun handleStop() {
+        if (stopping) return
+        stopping = true
         handler.removeCallbacks(ticker)
         stopFailed = false
         stopRefused = false
         serviceScope.launch {
             val app = application as TimeTrackerApp
+            val pageId = pageId
             if (pageId.isNotBlank()) {
                 // The Stop button opens the app while something required is missing, but the
                 // notification on screen can be a moment behind: check what is stored now.
@@ -283,8 +285,9 @@ class TimerForegroundService : Service() {
                     putExtra(EXTRA_PAGE_ID, pageId)
                 })
             }
-            stopSelf()
-        }
+            // Another timer was started while this one was being stopped: it keeps its notification.
+            if (this@TimerForegroundService.pageId == pageId) stopSelf()
+        }.invokeOnCompletion { stopping = false }
     }
 
     private fun updateNotification() {
@@ -329,6 +332,7 @@ class TimerForegroundService : Service() {
                 this, 2,
                 Intent(this, MainActivity::class.java).apply {
                     action = ACTION_STOP_IN_APP
+                    putExtra(EXTRA_PAGE_ID, pageId)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

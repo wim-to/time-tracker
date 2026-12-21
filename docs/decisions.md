@@ -1,5 +1,21 @@
 # Technical decisions
 
+## 2026-12-21: Settings changed on two devices are merged
+
+Settings sync was "last writer wins" for the whole payload: a preset added on the phone disappeared
+when the PC pushed a new colour a moment later. Both apps now merge the two sets, using a copy of the
+settings from when the device was last in step with the server, and a push names the server copy it
+was made on (`base`), so the server refuses one made on an older copy. The synced payload itself is
+unchanged and `base` is optional, so older versions keep working. Rejected: merging on the server,
+which would need to keep older copies of people's settings there.
+
+## 2026-12-21: Only changed fields of a running entry are written
+
+Both apps wrote every field on each save and so put back old values over changes made in Notion or on
+the other device. They now send only what the user changed, one write at a time. Creating an entry is
+no longer repeated after a server error, because Notion may have made it already and a second running
+entry would appear; a rate limit is still waited out and retried.
+
 ## 2026-12-21: The plist alert in the build tools is accepted for now
 
 A new high alert for plist (GHSA-rwwr-mcmf-whxp) made the vulnerability check fail on `main`.

@@ -27,14 +27,16 @@ interface NotionAuth {
 }
 
 /** Thrown when there is no (longer a) Notion sign-in; the UI asks to sign in. */
-class NotSignedInException : Exception("Not signed in to Notion. Sign in in Settings.")
+class NotSignedInException : Exception(MESSAGE) {
+    companion object { const val MESSAGE = "Not signed in to Notion. Sign in in Settings." }
+}
 
 class NotionClient {
     private val BASE_URL = "https://api.notion.com/v1"
     private val NOTION_VERSION = "2022-06-28"
 
     private val JSON = "application/json".toMediaType()
-    private val httpClient = OkHttpClient.Builder().build()
+    private val httpClient = OkHttpClient.Builder().callTimeout(CALL_TIMEOUT).build()
 
     /**
      * Notion allows roughly three requests per second per integration and answers
@@ -50,7 +52,9 @@ class NotionClient {
         auth: NotionAuth,
         method: String,
         endpoint: String,
-        body: Any? = null
+        body: Any? = null,
+        // False for a call that makes something: a server error doesn't say whether it was made.
+        repeatable: Boolean = true
     ): JsonObject = withContext(Dispatchers.IO) {
         var token = auth.token()
         if (token.isBlank()) throw NotSignedInException()
@@ -86,7 +90,7 @@ class NotionClient {
             lastError = Exception(
                 data.stringOrNull("message") ?: "Notion API error (HTTP ${response.code})"
             )
-            val retryable = response.code == 429 || response.code >= 500
+            val retryable = response.code == 429 || (response.code >= 500 && repeatable)
             if (!retryable || attempt == maxAttempts - 1) throw lastError
 
             val retryAfterMs = response.header("Retry-After")?.toDoubleOrNull()?.times(1000)?.toLong()
@@ -229,9 +233,7 @@ class NotionClient {
         val properties = mutableMapOf<String, Any>()
         extra.forEach { (k, v) -> if (v != null) properties[k] = v }
 
-        properties[propertyMap.timeEntryTitleProp] = mapOf(
-            "title" to listOf(mapOf("text" to mapOf("content" to title)))
-        )
+        properties[propertyMap.timeEntryTitleProp] = NotionValues.title(title)
         properties[propertyMap.timeEntryDateProp] = mapOf(
             "date" to mapOf("start" to startISO, "end" to null)
         )
@@ -247,7 +249,7 @@ class NotionClient {
         val data = fetch(auth, "POST", "/pages", mapOf(
             "parent" to mapOf("database_id" to dbId),
             "properties" to properties
-        ))
+        ), repeatable = false)
         return data.stringOrNull("id") ?: throw Exception("Notion did not return a page id")
     }
 
@@ -372,10 +374,13 @@ internal fun ownerUserId(me: JsonObject): String? {
     return owner.objOrNull("user")?.stringOrNull("id")?.takeIf { it.isNotBlank() }
 }
 
+/** How long one request may take, answer included. Without a limit a stalled connection kept the app waiting. */
+internal val CALL_TIMEOUT: java.time.Duration = java.time.Duration.ofSeconds(30)
+
 internal suspend fun Call.await(): Response = suspendCoroutine { cont ->
     enqueue(object : Callback {
         override fun onFailure(call: Call, e: java.io.IOException) =
-            cont.resumeWithException(Exception("Network error: ${e.message}"))
+            cont.resumeWithException(java.io.IOException("Network error: ${e.message}", e))
         override fun onResponse(call: Call, response: Response) =
             cont.resume(response)
     })

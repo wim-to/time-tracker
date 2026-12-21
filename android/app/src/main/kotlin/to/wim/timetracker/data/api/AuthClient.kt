@@ -82,7 +82,7 @@ interface AuthApi {
 }
 
 class AuthClient(private val baseUrl: String = AuthServer.URL) : AuthApi {
-    private val httpClient = OkHttpClient.Builder().build()
+    private val httpClient = OkHttpClient.Builder().callTimeout(CALL_TIMEOUT).build()
     private val jsonType = "application/json".toMediaType()
 
     override suspend fun exchange(code: String, state: String, verifier: String): AuthResult =

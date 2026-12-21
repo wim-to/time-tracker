@@ -5,7 +5,10 @@
 
 const { AUTH_SERVER_URL, NOT_SIGNED_IN } = require('./notionAuth.cjs');
 
-function createSettingsSync({ auth, serverUrl = AUTH_SERVER_URL, fetchImpl = (...args) => fetch(...args) }) {
+/** How long the server may take. Without a limit a stalled connection stopped all syncing until a restart. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
+function createSettingsSync({ auth, serverUrl = AUTH_SERVER_URL, fetchImpl = (...args) => fetch(...args), timeoutMs = REQUEST_TIMEOUT_MS }) {
   async function request(method, body) {
     let token = auth.token();
     if (!token) throw new Error(NOT_SIGNED_IN);
@@ -16,6 +19,7 @@ function createSettingsSync({ auth, serverUrl = AUTH_SERVER_URL, fetchImpl = (..
           method,
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: body === undefined ? undefined : JSON.stringify(body),
+          signal: AbortSignal.timeout(timeoutMs),
         });
       } catch (err) {
         throw new Error(`Network error reaching the sync server: ${err.message}`, { cause: err });
@@ -26,7 +30,7 @@ function createSettingsSync({ auth, serverUrl = AUTH_SERVER_URL, fetchImpl = (..
         if (!token) throw new Error(NOT_SIGNED_IN);
         continue;
       }
-      // 409: the server's copy is newer; it comes back in `payload`.
+      // 409: the server has another copy; it comes back in `payload`.
       if (response.ok || response.status === 409) return data;
       throw new Error(`Settings sync failed (${data.error || `HTTP ${response.status}`})`);
     }
@@ -35,9 +39,13 @@ function createSettingsSync({ auth, serverUrl = AUTH_SERVER_URL, fetchImpl = (..
   return {
     /** The stored settings payload, or null. */
     get: async () => (await request('GET')).payload ?? null,
-    /** Stores `payload` unless the server has a newer one: { accepted, payload }. */
-    put: async (payload) => {
-      const data = await request('PUT', { payload });
+    /**
+     * Stores `payload`: { accepted, payload }. `base` is the updatedAt of the server's copy the
+     * changes were made on (null: there was none). When the server has another copy by now, it
+     * refuses and answers with that one, so its changes can be merged in first.
+     */
+    put: async (payload, base) => {
+      const data = await request('PUT', { payload, base });
       return { accepted: data.accepted === true, payload: data.payload ?? null };
     },
     remove: async () => {

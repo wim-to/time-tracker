@@ -57,7 +57,6 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
         val extraProps: List<ExtraProp> = emptyList(),
         val descriptionRequired: Boolean = false,
         val roundingMinutes: Int = 15,
-        val presets: List<Preset> = emptyList(),
         val saving: Boolean = false,
         val saveError: String? = null,
         /** Identifies this editing session. Async loads carry the token they were
@@ -100,6 +99,10 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
             if (session.isSignedIn() && _uiState.value.syncEnabled) syncNow()
         }
         viewModelScope.launch {
+            // Settings that came in through any sync, also one the timer screen or a change started.
+            syncer.applied.collect { loadSettings() }
+        }
+        viewModelScope.launch {
             session.account.collect { account -> _uiState.update { it.copy(account = account) } }
         }
         // The outcome of "Sign in with Notion", which finishes when the browser opens the app again.
@@ -109,6 +112,7 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
                     is SessionEvent.SignedIn -> {
                         // Cached schemas and options may belong to pages no longer shared.
                         notionRepo.invalidateMetadataCache()
+                        if (event.accountChanged) loadSettings()
                         "signed_in:${event.workspaceName}"
                     }
                     is SessionEvent.SignInFailed -> "sign_in_failed:${event.message}"
@@ -150,17 +154,17 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun setShowNotionLink(enabled: Boolean) {
         _uiState.update { it.copy(showNotionLink = enabled) }
-        viewModelScope.launch { settingsRepo.saveShowNotionLink(enabled); settingsRepo.touchSettingsUpdatedAt() }
+        viewModelScope.launch { settingsRepo.saveShowNotionLink(enabled) }
     }
 
     fun setShowArchiveAction(enabled: Boolean) {
         _uiState.update { it.copy(showArchiveAction = enabled) }
-        viewModelScope.launch { settingsRepo.saveShowArchiveAction(enabled); settingsRepo.touchSettingsUpdatedAt() }
+        viewModelScope.launch { settingsRepo.saveShowArchiveAction(enabled) }
     }
 
     fun setThemeMode(mode: ThemeMode) {
         _uiState.update { it.copy(themeMode = mode) }
-        viewModelScope.launch { settingsRepo.saveThemeMode(mode); settingsRepo.touchSettingsUpdatedAt() }
+        viewModelScope.launch { settingsRepo.saveThemeMode(mode) }
     }
 
     fun setDynamicColor(enabled: Boolean) {
@@ -175,19 +179,18 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
             // Persist before notifying, so a subsequent Activity.recreate() reads the
             // new locale in attachBaseContext() (otherwise the change needs an app restart).
             settingsRepo.saveLocale(locale)
-            settingsRepo.touchSettingsUpdatedAt()
             onSaved()
         }
     }
 
     fun setDateFormat(format: String) {
         _uiState.update { it.copy(dateFormat = format) }
-        viewModelScope.launch { settingsRepo.saveDateFormat(format); settingsRepo.touchSettingsUpdatedAt() }
+        viewModelScope.launch { settingsRepo.saveDateFormat(format) }
     }
 
     fun setTimeFormat(format: String) {
         _uiState.update { it.copy(timeFormat = format) }
-        viewModelScope.launch { settingsRepo.saveTimeFormat(format); settingsRepo.touchSettingsUpdatedAt() }
+        viewModelScope.launch { settingsRepo.saveTimeFormat(format) }
     }
 
     fun setTimerRunning(running: Boolean) = _uiState.update { it.copy(timerRunning = running) }
@@ -203,6 +206,8 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
         val previousToken = session.token()
         session.signOut()
         val timeTracker = app as TimeTrackerApp
+        // Its Stop button can't reach Notion any more; signing in again brings it back.
+        app.stopService(android.content.Intent(app, to.wim.timetracker.service.TimerForegroundService::class.java))
         timeTracker.appScope.launch { runCatching { timeTracker.pushRegistrar.signedOut(previousToken) } }
         _uiState.update { it.copy(snackbarMessage = "signed_out") }
     }
@@ -213,15 +218,15 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Moves a workspace from place [from] to [to] (dragged by its handle). */
     fun moveWorkspace(from: Int, to: Int) {
-        val list = _uiState.value.workspaces
-        val moved = list.moved(from, to)
-        if (moved === list) return
-        viewModelScope.launch { saveWorkspaces(moved) }
+        val shown = _uiState.value.workspaces.map { it.id }
+        val order = shown.moved(from, to)
+        if (order === shown) return
+        // By id: a sync may have added or removed one since this list was drawn.
+        editWorkspaces { stored -> stored.sortedBy { ws -> order.indexOf(ws.id).takeIf { it >= 0 } ?: order.size } }
     }
 
     fun deleteWorkspace(id: String) {
-        val updated = _uiState.value.workspaces.filter { it.id != id }
-        viewModelScope.launch { saveWorkspaces(updated) }
+        editWorkspaces { stored -> stored.filter { it.id != id } }
     }
 
     // --- Workspace edit ---
@@ -245,8 +250,7 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
             timeEntryStatusDone = workspace.propertyMap.timeEntryStatusDone,
             extraProps = workspace.extraProps,
             descriptionRequired = workspace.descriptionRequired,
-            roundingMinutes = workspace.roundingMinutes,
-            presets = workspace.presets
+            roundingMinutes = workspace.roundingMinutes
         )
         loadDatabases()
         if (workspace.timeEntriesDbId.isNotBlank()) loadSchema(workspace.timeEntriesDbId)
@@ -357,8 +361,7 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
 
         _editState.update { it?.copy(saving = true) }
         viewModelScope.launch {
-            val list = settingsRepo.getWorkspaces().toMutableList()
-            val existing = list.firstOrNull { it.id == edit.workspaceId }
+            val existing = settingsRepo.getWorkspaces().firstOrNull { it.id == edit.workspaceId }
 
             // The title property and the "project" relation are derived from the live
             // schema, which is not always there; reopening a saved workspace while
@@ -400,14 +403,13 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
                     timeEntryStatusDone = edit.timeEntryStatusDone
                 ),
                 extraProps = validExtraProps,
-                presets = edit.presets.map { p ->
-                    p.copy(name = p.name.trim(), pageTitle = p.pageTitle.trim())
-                }
             )
 
-            if (edit.isNew) list.add(workspace)
-            else { val idx = list.indexOfFirst { it.id == workspace.id }; if (idx >= 0) list[idx] = workspace else list.add(workspace) }
-            saveWorkspaces(list)
+            storeWorkspaces { stored ->
+                // Presets are edited on the timer screen and by sync, not here: keep the stored ones.
+                if (stored.none { it.id == workspace.id }) stored + workspace
+                else stored.map { if (it.id == workspace.id) workspace.copy(presets = it.presets) else it }
+            }
             // The timer screen builds its fields from the cached schema; the database
             // this workspace points at may just have changed.
             notionRepo.invalidateMetadataCache()
@@ -430,10 +432,12 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    private suspend fun saveWorkspaces(list: List<Workspace>) {
-        settingsRepo.saveWorkspaces(list)
-        ShortcutHelper.updateShortcuts(app, list)
-        settingsRepo.touchSettingsUpdatedAt()
+    private suspend fun storeWorkspaces(transform: (List<Workspace>) -> List<Workspace>) {
+        ShortcutHelper.updateShortcuts(app, settingsRepo.updateWorkspaces(transform))
+    }
+
+    private fun editWorkspaces(transform: (List<Workspace>) -> List<Workspace>) {
+        viewModelScope.launch { storeWorkspaces(transform) }
     }
 
     // ---- Settings sync (sign-in server) ----
@@ -461,7 +465,7 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Pull or push, whichever side is newer (SyncDecision, same rule as Windows). */
+    /** Brings this phone and the server in step (SyncDecision, same rules as Windows). */
     fun syncNow() {
         if (!_uiState.value.syncEnabled || _uiState.value.syncing || !session.isSignedIn()) return
         _uiState.update { it.copy(syncing = true, syncError = null) }

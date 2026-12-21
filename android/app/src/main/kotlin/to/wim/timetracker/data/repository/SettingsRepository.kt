@@ -4,13 +4,19 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import to.wim.timetracker.data.api.decodeSyncPayload
+import to.wim.timetracker.data.api.encodeSyncPayload
 import to.wim.timetracker.data.models.ActiveTimer
+import to.wim.timetracker.data.models.SyncPayload
 import to.wim.timetracker.data.models.ThemeMode
 import to.wim.timetracker.data.models.Workspace
 import kotlinx.coroutines.flow.Flow
@@ -20,9 +26,14 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = DataFiles.SETTINGS)
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = DataFiles.SETTINGS,
+    // A file damaged by a crash or a full disk: start fresh (sync brings the settings back)
+    // instead of crashing at every start.
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
-class SettingsRepository(private val context: Context) : TokenStore {
+class SettingsRepository(private val context: Context) : TokenStore, SyncStore {
 
     // Applies @Serializable defaults for missing
     // fields and ignores unknown keys, so workspaces saved by older versions
@@ -48,6 +59,7 @@ class SettingsRepository(private val context: Context) : TokenStore {
     private val SYNC_ENABLED_KEY = booleanPreferencesKey("sync_enabled")
     private val SETTINGS_UPDATED_AT_KEY = stringPreferencesKey("settings_updated_at")
     private val LAST_SYNCED_UPDATED_AT_KEY = stringPreferencesKey("last_synced_updated_at")
+    private val SYNCED_SETTINGS_KEY = stringPreferencesKey("synced_settings")
     private val ACCOUNT_OWNER_KEY = stringPreferencesKey("account_owner")
 
     private val encryptedPrefs: SharedPreferences by lazy {
@@ -148,22 +160,35 @@ class SettingsRepository(private val context: Context) : TokenStore {
             prefs.remove(ACTIVE_TIMER_KEY)
             prefs.remove(SETTINGS_UPDATED_AT_KEY)
             prefs.remove(LAST_SYNCED_UPDATED_AT_KEY)
+            prefs.remove(SYNCED_SETTINGS_KEY)
             prefs.remove(ACCOUNT_OWNER_KEY)
         }
     }
 
-    val workspacesFlow: Flow<List<Workspace>> = context.dataStore.data.map { prefs ->
-        val stored = prefs[WORKSPACES_KEY] ?: return@map emptyList()
-        runCatching {
+    /** The stored workspaces: empty when there are none, null when they can't be read. */
+    private fun workspacesIn(prefs: Preferences): List<Workspace>? {
+        val stored = prefs[WORKSPACES_KEY] ?: return emptyList()
+        return runCatching {
             json.decodeFromString<List<Workspace>>(stored).map { it.withPresetTitles() }
-        }.getOrDefault(emptyList())
+        }.getOrNull()
     }
+
+    val workspacesFlow: Flow<List<Workspace>> = context.dataStore.data.map { prefs -> workspacesIn(prefs).orEmpty() }
 
     suspend fun getWorkspaces(): List<Workspace> = workspacesFlow.first()
 
-    suspend fun saveWorkspaces(workspaces: List<Workspace>) {
+    /**
+     * Changes a synced setting and dates the change, in one step, so sync can never see one
+     * without the other.
+     */
+    private suspend fun editSynced(change: (MutablePreferences) -> Unit) {
         context.dataStore.edit { prefs ->
-            prefs[WORKSPACES_KEY] = json.encodeToString(workspaces)
+            change(prefs)
+            prefs[SETTINGS_UPDATED_AT_KEY] = SyncStamp.next(
+                System.currentTimeMillis(),
+                prefs[SETTINGS_UPDATED_AT_KEY],
+                prefs[LAST_SYNCED_UPDATED_AT_KEY],
+            )
         }
     }
 
@@ -173,12 +198,8 @@ class SettingsRepository(private val context: Context) : TokenStore {
      *  screen) had stored since that copy was taken. */
     suspend fun updateWorkspaces(transform: (List<Workspace>) -> List<Workspace>): List<Workspace> {
         var updated: List<Workspace> = emptyList()
-        context.dataStore.edit { prefs ->
-            val current = prefs[WORKSPACES_KEY]
-                ?.let { runCatching { json.decodeFromString<List<Workspace>>(it) }.getOrNull() }
-                ?.map { it.withPresetTitles() }
-                ?: emptyList()
-            updated = transform(current)
+        editSynced { prefs ->
+            updated = transform(workspacesIn(prefs).orEmpty())
             prefs[WORKSPACES_KEY] = json.encodeToString(updated)
         }
         return updated
@@ -201,8 +222,13 @@ class SettingsRepository(private val context: Context) : TokenStore {
 
     suspend fun getActiveTimer(): ActiveTimer? = activeTimerFlow.first()
 
+    /**
+     * Stores the active timer, unless its workspace isn't on this phone (any more): the answer to
+     * something asked before another account signed in must not leave that account's timer here.
+     */
     suspend fun saveActiveTimer(timer: ActiveTimer) {
         context.dataStore.edit { prefs ->
+            if (workspacesIn(prefs).orEmpty().none { it.id == timer.workspaceId }) return@edit
             prefs[ACTIVE_TIMER_KEY] = json.encodeToString(timer)
         }
     }
@@ -213,13 +239,13 @@ class SettingsRepository(private val context: Context) : TokenStore {
         }
     }
 
-    val themeModeFlow: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
-        when (prefs[THEME_MODE_KEY]) {
-            "LIGHT" -> ThemeMode.LIGHT
-            "DARK" -> ThemeMode.DARK
-            else -> ThemeMode.AUTO
-        }
+    private fun themeModeIn(prefs: Preferences): ThemeMode = when (prefs[THEME_MODE_KEY]) {
+        "LIGHT" -> ThemeMode.LIGHT
+        "DARK" -> ThemeMode.DARK
+        else -> ThemeMode.AUTO
     }
+
+    val themeModeFlow: Flow<ThemeMode> = context.dataStore.data.map(::themeModeIn)
 
     val dynamicColorFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[DYNAMIC_COLOR_KEY] ?: false
@@ -230,7 +256,7 @@ class SettingsRepository(private val context: Context) : TokenStore {
     }
 
     suspend fun saveThemeMode(mode: ThemeMode) {
-        context.dataStore.edit { prefs -> prefs[THEME_MODE_KEY] = mode.name }
+        editSynced { prefs -> prefs[THEME_MODE_KEY] = mode.name }
     }
 
     val localeFlow: Flow<String> = context.dataStore.data.map { prefs ->
@@ -238,7 +264,7 @@ class SettingsRepository(private val context: Context) : TokenStore {
     }
 
     suspend fun saveLocale(locale: String) {
-        context.dataStore.edit { prefs -> prefs[LOCALE_KEY] = locale }
+        editSynced { prefs -> prefs[LOCALE_KEY] = locale }
     }
 
     val dateFormatFlow: Flow<String> = context.dataStore.data.map { prefs ->
@@ -246,7 +272,7 @@ class SettingsRepository(private val context: Context) : TokenStore {
     }
 
     suspend fun saveDateFormat(format: String) {
-        context.dataStore.edit { prefs -> prefs[DATE_FORMAT_KEY] = format }
+        editSynced { prefs -> prefs[DATE_FORMAT_KEY] = format }
     }
 
     val timeFormatFlow: Flow<String> = context.dataStore.data.map { prefs ->
@@ -254,7 +280,7 @@ class SettingsRepository(private val context: Context) : TokenStore {
     }
 
     suspend fun saveTimeFormat(format: String) {
-        context.dataStore.edit { prefs -> prefs[TIME_FORMAT_KEY] = format }
+        editSynced { prefs -> prefs[TIME_FORMAT_KEY] = format }
     }
 
     // Global toggles for the per-entry Notion actions on active/recent timers.
@@ -263,7 +289,7 @@ class SettingsRepository(private val context: Context) : TokenStore {
     }
 
     suspend fun saveShowNotionLink(enabled: Boolean) {
-        context.dataStore.edit { prefs -> prefs[SHOW_NOTION_LINK_KEY] = enabled }
+        editSynced { prefs -> prefs[SHOW_NOTION_LINK_KEY] = enabled }
     }
 
     val showArchiveActionFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -271,34 +297,99 @@ class SettingsRepository(private val context: Context) : TokenStore {
     }
 
     suspend fun saveShowArchiveAction(enabled: Boolean) {
-        context.dataStore.edit { prefs -> prefs[SHOW_ARCHIVE_ACTION_KEY] = enabled }
+        editSynced { prefs -> prefs[SHOW_ARCHIVE_ACTION_KEY] = enabled }
     }
 
     // ---- Settings sync (sign-in server) ----
 
     /** Whether this device syncs its settings. On unless turned off in Settings. */
     val syncEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs -> prefs[SYNC_ENABLED_KEY] ?: true }
-    suspend fun isSyncEnabled(): Boolean = syncEnabledFlow.first()
+    override suspend fun isSyncEnabled(): Boolean = syncEnabledFlow.first()
 
     suspend fun saveSyncEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[SYNC_ENABLED_KEY] = enabled }
     }
 
-    val settingsUpdatedAtFlow: Flow<String?> = context.dataStore.data.map { prefs -> prefs[SETTINGS_UPDATED_AT_KEY] }
-    suspend fun getSettingsUpdatedAt(): String? = settingsUpdatedAtFlow.first()
+    /** The date of a change the server doesn't have yet, or null when there is none. */
+    val unsyncedChangeFlow: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[SETTINGS_UPDATED_AT_KEY]?.takeIf { it != prefs[LAST_SYNCED_UPDATED_AT_KEY] }
+    }
 
-    val lastSyncedUpdatedAtFlow: Flow<String?> = context.dataStore.data.map { prefs -> prefs[LAST_SYNCED_UPDATED_AT_KEY] }
-    suspend fun getLastSyncedUpdatedAt(): String? = lastSyncedUpdatedAtFlow.first()
+    override suspend fun syncState(): SyncState {
+        val prefs = context.dataStore.data.first()
+        val workspaces = workspacesIn(prefs)
+        val readable = workspaces != null
+        return SyncState(
+            settings = SyncPayload(
+                updatedAt = prefs[SETTINGS_UPDATED_AT_KEY].orEmpty(),
+                workspaces = workspaces.orEmpty(),
+                theme = when (themeModeIn(prefs)) {
+                    ThemeMode.LIGHT -> "light"
+                    ThemeMode.DARK -> "dark"
+                    ThemeMode.AUTO -> "auto"
+                },
+                locale = prefs[LOCALE_KEY] ?: "system",
+                dateFormat = prefs[DATE_FORMAT_KEY] ?: "DD/MM/YYYY",
+                timeFormat = prefs[TIME_FORMAT_KEY] ?: "24h",
+                showNotionLink = prefs[SHOW_NOTION_LINK_KEY] ?: true,
+                showArchiveAction = prefs[SHOW_ARCHIVE_ACTION_KEY] ?: true,
+            ),
+            settingsUpdatedAt = prefs[SETTINGS_UPDATED_AT_KEY],
+            // Workspaces that can't be read are fetched again, as on a new phone.
+            lastSyncedUpdatedAt = prefs[LAST_SYNCED_UPDATED_AT_KEY]?.takeIf { readable },
+            synced = prefs[SYNCED_SETTINGS_KEY]?.takeIf { readable }?.let(::decodeSyncPayload),
+        )
+    }
 
-    suspend fun clearLastSyncedUpdatedAt() {
-        context.dataStore.edit { prefs -> prefs.remove(LAST_SYNCED_UPDATED_AT_KEY) }
+    override suspend fun applySynced(seen: SyncState, settings: SyncPayload, remote: SyncPayload): Boolean {
+        var applied = false
+        context.dataStore.edit { prefs ->
+            applied = prefs[SETTINGS_UPDATED_AT_KEY] == seen.settingsUpdatedAt
+            if (!applied) return@edit
+            prefs[WORKSPACES_KEY] = json.encodeToString(settings.workspaces)
+            settings.theme?.let {
+                prefs[THEME_MODE_KEY] = when (it.lowercase()) {
+                    "light" -> ThemeMode.LIGHT
+                    "dark" -> ThemeMode.DARK
+                    else -> ThemeMode.AUTO
+                }.name
+            }
+            settings.locale?.let { prefs[LOCALE_KEY] = it }
+            settings.dateFormat?.let { prefs[DATE_FORMAT_KEY] = it }
+            settings.timeFormat?.let { prefs[TIME_FORMAT_KEY] = it }
+            settings.showNotionLink?.let { prefs[SHOW_NOTION_LINK_KEY] = it }
+            settings.showArchiveAction?.let { prefs[SHOW_ARCHIVE_ACTION_KEY] = it }
+            prefs[SETTINGS_UPDATED_AT_KEY] = settings.updatedAt
+            rememberSynced(prefs, remote)
+        }
+        return applied
+    }
+
+    override suspend fun markPushed(seen: SyncState, pushed: SyncPayload) {
+        context.dataStore.edit { prefs ->
+            if (prefs[SETTINGS_UPDATED_AT_KEY] == seen.settingsUpdatedAt) prefs[SETTINGS_UPDATED_AT_KEY] = pushed.updatedAt
+            rememberSynced(prefs, pushed)
+        }
+    }
+
+    private fun rememberSynced(prefs: MutablePreferences, server: SyncPayload) {
+        prefs[LAST_SYNCED_UPDATED_AT_KEY] = server.updatedAt
+        prefs[SYNCED_SETTINGS_KEY] = encodeSyncPayload(server)
+    }
+
+    override suspend fun stopSyncing() {
+        context.dataStore.edit { prefs ->
+            prefs[SYNC_ENABLED_KEY] = false
+            prefs.remove(LAST_SYNCED_UPDATED_AT_KEY)
+            prefs.remove(SYNCED_SETTINGS_KEY)
+        }
     }
 
     /**
      * Settings used to sync through a Notion page; they now sync through the sign-in server. The
      * page is no longer read, and "last synced" referred to it, so both are forgotten.
      */
-    suspend fun removeOldSyncPage() {
+    override suspend fun removeOldSyncPage() {
         context.dataStore.edit { prefs ->
             if (prefs.contains(OLD_SYNC_PAGE_ID_KEY)) {
                 prefs.remove(OLD_SYNC_PAGE_ID_KEY)
@@ -308,36 +399,7 @@ class SettingsRepository(private val context: Context) : TokenStore {
         }
     }
 
-    /** Bumped whenever a synced field changes locally, so sync knows this
-     * device has edits that need pushing. */
-    suspend fun touchSettingsUpdatedAt(): String {
-        val now = syncTimestamp()
-        context.dataStore.edit { prefs -> prefs[SETTINGS_UPDATED_AT_KEY] = now }
-        return now
-    }
-
-    /**
-     * "Now" in the exact shape the desktop app writes (`toISOString()`: UTC,
-     * always three fraction digits). Both apps decide which side is newer by
-     * comparing these strings, and `Instant.toString()` varies its precision,
-     * it drops the fraction entirely on a whole second, and "…:05Z" sorts
-     * after "…:05.300Z" although it is earlier.
-     */
-    fun syncTimestamp(): String = SYNC_TIMESTAMP_FORMAT.format(java.time.Instant.now())
-
-    suspend fun saveSettingsUpdatedAt(value: String) {
-        context.dataStore.edit { prefs -> prefs[SETTINGS_UPDATED_AT_KEY] = value }
-    }
-
-    suspend fun saveLastSyncedUpdatedAt(value: String) {
-        context.dataStore.edit { prefs -> prefs[LAST_SYNCED_UPDATED_AT_KEY] = value }
-    }
-
     private companion object {
-        val SYNC_TIMESTAMP_FORMAT: java.time.format.DateTimeFormatter =
-            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
-                .withZone(java.time.ZoneOffset.UTC)
-
         const val LEGACY_API_KEY = "api_key"
         const val ACCESS_TOKEN = "notion_access_token"
         const val REFRESH_TOKEN = "notion_refresh_token"

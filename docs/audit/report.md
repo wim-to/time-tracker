@@ -1,5 +1,7 @@
 Full audit of Time Tracker, 2026-12-04. Areas: functional bugs, visual bugs, architecture, account and data security.
 
+A second round on 2026-12-21 looked at sync, data corruption and account separation: 24 more findings, all fixed. They are listed at the end of `docs/audit/findings.md`.
+
 # Counts
 
 | Severity | Found | Fixed | Open or proposal |
@@ -7,7 +9,7 @@ Full audit of Time Tracker, 2026-12-04. Areas: functional bugs, visual bugs, arc
 | Critical | 0 | 0 | 0 |
 | High | 0 | 0 | 0 |
 | Medium | 5 | 5 | 0 |
-| Low | 12 | 1 | 11 |
+| Low | 12 | 8 | 3 (and 1 won't fix) |
 
 # Findings
 
@@ -20,15 +22,15 @@ Details of each finding (what happens, how it is reached, evidence) are in `docs
 | TT-3 | Android ignores "Description required" and required fields when stopping from the notification and with Stop and start new | Medium | CONFIRMED (code) | FIXED | The notification's Stop opens the app on the running timer while something required is missing; Stop and start new checks too. `StopRequirementsTest` |
 | TT-4 | A start time changed on another device or in Notion is overwritten when the timer is stopped here | Medium | CONFIRMED (code) | FIXED | Both apps read the entry's start again just before stopping. `stopStart.test.js`, `StopStartTest` |
 | TT-5 | No upper bound on `updatedAt`: one device with a wrong clock blocks all later settings edits | Medium | CONFIRMED (test) | **FIXED** | test added |
-| TT-6 | Android start-time "yesterday" shifts by 24 h, an hour off on clock-change days (Windows uses calendar days) | Low | CONFIRMED (code) | **OPEN** | Low: not fixed in this audit |
-| TT-7 | Android reads and writes HH:MM of the running timer in the start entry's own UTC offset, not the device's zone | Low | SUSPECTED | **OPEN** | Low: not fixed in this audit |
+| TT-6 | Android start-time "yesterday" shifts by 24 h, an hour off on clock-change days (Windows uses calendar days) | Low | CONFIRMED (code) | FIXED | Second round, 2026-12-21 |
+| TT-7 | Android reads and writes HH:MM of the running timer in the start entry's own UTC offset, not the device's zone | Low | SUSPECTED | FIXED | Second round, 2026-12-21 |
 | TT-8 | Settings payload accepts non-object workspace entries; a Windows pull then throws on every sync | Low | CONFIRMED (test + code) | **FIXED** | test added |
-| TT-9 | Body is read in full before the token is checked against Notion; unauthenticated callers cost a Notion call each | Low | SUSPECTED | **OPEN** | Low: not fixed in this audit |
-| TT-10 | Update guard compares the package name, but `app.getName()` is the product name, so the Dev build runs the updater | Low | SUSPECTED | **OPEN** | Low: not fixed in this audit |
-| TT-11 | Foreground service restarted by the system with no intent shows nothing; sign-out leaves the timer notification | Low | SUSPECTED | **OPEN** | Low: not fixed in this audit |
-| TT-12 | `POST /pages` is retried on 429/5xx, which can create a second running entry | Low | SUSPECTED | **OPEN** | Low: not fixed in this audit |
-| TT-13 | Any app or web page can open `timetrackerfornotion://auth?error=x` and wipe the pending sign-in | Low | CONFIRMED (code) | **OPEN** | Low: not fixed in this audit |
-| TT-14 | The first request to the local sign-in listener ends the sign-in, whoever sends it | Low | CONFIRMED (code) | **OPEN** | Low: not fixed in this audit |
+| TT-9 | Body is read in full before the token is checked against Notion; unauthenticated callers cost a Notion call each | Low | SUSPECTED | FIXED | Second round, 2026-12-21 |
+| TT-10 | Update guard compares the package name, but `app.getName()` is the product name, so the Dev build runs the updater | Low | SUSPECTED | FIXED | Second round, 2026-12-21 |
+| TT-11 | Foreground service restarted by the system with no intent shows nothing; sign-out leaves the timer notification | Low | SUSPECTED | FIXED | Second round, 2026-12-21 |
+| TT-12 | `POST /pages` is retried on 429/5xx, which can create a second running entry | Low | SUSPECTED | FIXED | Second round, 2026-12-21 |
+| TT-13 | Any app or web page can open `timetrackerfornotion://auth?error=x` and wipe the pending sign-in | Low | CONFIRMED (code) | WON'T FIX | Can only cancel a sign-in; PKCE protects the exchange |
+| TT-14 | The first request to the local sign-in listener ends the sign-in, whoever sends it | Low | CONFIRMED (code) | FIXED | Second round, 2026-12-21 |
 | TT-15 | Windows adopting a timer that started on the phone pushes an `active` event with empty project and fallback description back to that phone | Low | SUSPECTED | **OPEN** | Low: not fixed in this audit |
 | TT-16 | Running entries with an unreadable start show on Windows but are dropped on Android | Low | CONFIRMED (code) | **OPEN** | Low: not fixed in this audit |
 | TT-17 | Install from before #185 that never managed to record its account (offline) adopts the previous settings for the next account | Low | SUSPECTED | **OPEN** | Low: not fixed in this audit |

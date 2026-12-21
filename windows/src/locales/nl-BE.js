@@ -113,6 +113,7 @@ export default {
   toastSignInFailed: 'Aanmelden mislukt',
   toastSignInExpired: 'Je aanmelding bij Notion is verlopen. Meld je opnieuw aan in Instellingen.',
   errorNotSignedIn: 'Niet aangemeld bij Notion. Meld je aan in Instellingen.',
+  errorNoConnection: 'Geen verbinding. Controleer je internetverbinding en probeer het opnieuw.',
   toastProjectAdded: 'Werkruimte "{name}" toegevoegd.',
   toastProjectsError: 'Kon projecten niet laden',
   toastStartError: 'Kon timer niet starten',

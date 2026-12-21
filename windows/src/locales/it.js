@@ -113,6 +113,7 @@ export default {
   toastSignInFailed: 'Accesso non riuscito',
   toastSignInExpired: 'Il tuo accesso a Notion è scaduto. Accedi di nuovo nelle Impostazioni.',
   errorNotSignedIn: 'Accesso a Notion non effettuato. Accedi nelle Impostazioni.',
+  errorNoConnection: 'Impossibile connettersi. Controlla la connessione a Internet e riprova.',
   toastProjectAdded: 'Spazio di lavoro "{name}" aggiunto.',
   toastProjectsError: 'Impossibile caricare i progetti',
   toastStartError: 'Impossibile avviare il timer',

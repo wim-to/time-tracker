@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useStore, fetchExtraFieldDefs, setPendingEditsFlusher, setPendingEditsReader } from '../store/useStore.js';
+import { useStore, fetchExtraFieldDefs, setPendingEditsFlusher, setPendingEditsReader, setPendingEditsSender } from '../store/useStore.js';
 import { formatHHMM, formatElapsed, formatDateStr, formatTimeStr, parseTimeStr, addDays } from '../lib/format.js';
 import { t } from '../lib/i18n.js';
 import { buildPropertyValue, emptyValueFor, inputValuesFor } from '../lib/notionValues.js';
@@ -451,7 +451,6 @@ function RunningView({
   const description = useStore((s) => s.description);
   const extraFieldDefs = useStore((s) => s.extraFieldDefs);
   const extraValues = useStore((s) => s.extraValues);
-  const selectedProjectId = useStore((s) => s.selectedProjectId);
   const updateTimerDetails = useStore((s) => s.updateTimerDetails);
   const stopTimer = useStore((s) => s.stopTimer);
   const checkRequiredBeforeStop = useStore((s) => s.checkRequiredBeforeStop);
@@ -486,7 +485,8 @@ function RunningView({
   // a refresh from Notion must not overwrite the draft.
   const pendingExtrasRef = useRef(null);
   const extrasTimeoutRef = useRef(null);
-  const descSaveRef = useRef(null);
+  // The last save sent. Saves go out one at a time, so once it is done all are.
+  const lastSaveRef = useRef(null);
   // True while unsaved edits are written just before stopping, so the Stop
   // button shows its spinner right away and can't be clicked twice.
   const [flushingStop, setFlushingStop] = useState(false);
@@ -504,8 +504,26 @@ function RunningView({
 
   const saveDescription = (desc) => {
     cancelPendingDescription();
-    const pending = cancelPendingExtras();
-    descSaveRef.current = updateTimerDetails(selectedProjectId, desc, pending || localExtrasRef.current);
+    saveDetails(desc, cancelPendingExtras());
+  };
+
+  // Writes the description and the edited fields. Fields that couldn't be written stay pending,
+  // so the next save or Stop tries again and a refresh doesn't show the old value. Fields Notion
+  // refuses for good go back to the value they had: kept, they would block every Stop.
+  const saveDetails = (desc, edits) => {
+    const pageId = timer.notionPageId;
+    const save = async () => {
+      const saved = await updateTimerDetails(desc, edits || {});
+      const state = useStore.getState();
+      if (!saved && edits && state.timer.notionPageId === pageId) {
+        if (state.detailsRefused) setLocalExtras({ ...state.extraValues, ...pendingExtrasRef.current });
+        else pendingExtrasRef.current = { ...edits, ...pendingExtrasRef.current };
+      }
+      return saved;
+    };
+    const result = save();
+    lastSaveRef.current = result;
+    return result;
   };
 
   // The description is saved by itself a moment after the user stops typing (same rule and
@@ -529,17 +547,17 @@ function RunningView({
     return pending;
   };
 
-  const scheduleExtrasSave = (newExtras) => {
+  const scheduleExtrasSave = (name, value) => {
     clearTimeout(extrasTimeoutRef.current);
-    pendingExtrasRef.current = newExtras;
+    pendingExtrasRef.current = { ...pendingExtrasRef.current, [name]: value };
     extrasTimeoutRef.current = setTimeout(() => {
       const pending = cancelPendingExtras();
-      if (pending) updateTimerDetails(selectedProjectId, localDescRef.current, pending);
+      if (pending) saveDetails(localDescRef.current, pending);
     }, 600);
   };
 
   useEffect(() => {
-    // Switching to another running timer: drop the old timer's pending edits.
+    // Another timer is shown (the old one's edits were sent when it was picked): start from its values.
     cancelPendingExtras();
     cancelPendingDescription();
     setLocalDesc(description);
@@ -554,8 +572,7 @@ function RunningView({
   // Extra field values (e.g. connected project) can arrive asynchronously
   // shortly after a running timer is loaded; re-sync the draft once they do.
   useEffect(() => {
-    if (pendingExtrasRef.current) return;
-    setLocalExtras({ ...extraValues });
+    setLocalExtras({ ...extraValues, ...pendingExtrasRef.current });
   }, [extraValues]);
 
   const commitStart = async () => {
@@ -580,8 +597,8 @@ function RunningView({
     flushingRef.current = true;
     setFlushingStop(true);
     try {
-      // Clicking Stop blurs the description first; let that save land.
-      await descSaveRef.current;
+      // Clicking Stop blurs the description first; let that save, and a field's own save, land.
+      await lastSaveRef.current;
       const pendingExtras = cancelPendingExtras();
       const savedDesc = useStore.getState().description;
       const desc = localDescRef.current;
@@ -589,12 +606,8 @@ function RunningView({
         // If the edits couldn't be written (a toast says why), the entry stays
         // running: stopping anyway closed it with the old values and the
         // edits were gone. Stop again once they can be saved.
-        const saved = await updateTimerDetails(selectedProjectId, desc, pendingExtras || localExtrasRef.current);
-        if (!saved) {
-          // Keep them pending, so the next Stop tries to write them again.
-          if (pendingExtras) pendingExtrasRef.current = pendingExtras;
-          return false;
-        }
+        // An edit Notion will never take must not keep the entry running for good.
+        if (!(await saveDetails(desc, pendingExtras))) return useStore.getState().detailsRefused;
       }
       return true;
     } finally {
@@ -605,14 +618,25 @@ function RunningView({
 
   // The other ways of stopping (the tray's "Stop timer", "Stop and start new") go through the
   // store, which asks this view to save its unsaved edits first.
+  // Switching to another timer: the edits go out for this one, without holding up the switch.
+  const sendPendingEdits = () => {
+    cancelPendingDescription();
+    const pending = cancelPendingExtras();
+    const desc = localDescRef.current;
+    if (pending || desc.trim() !== useStore.getState().description.trim()) saveDetails(desc, pending);
+  };
+  const sendPendingEditsRef = useRef(sendPendingEdits);
+  sendPendingEditsRef.current = sendPendingEdits;
   const flushPendingEditsRef = useRef(flushPendingEdits);
   flushPendingEditsRef.current = flushPendingEdits;
   useEffect(() => {
     setPendingEditsFlusher(() => flushPendingEditsRef.current());
+    setPendingEditsSender(() => sendPendingEditsRef.current());
     // What is on screen, for the store's required-field check before stopping.
     setPendingEditsReader(() => ({ description: localDescRef.current, extraValues: localExtrasRef.current }));
     return () => {
       setPendingEditsFlusher(null);
+      setPendingEditsSender(null);
       setPendingEditsReader(null);
     };
   }, []);
@@ -680,7 +704,7 @@ function RunningView({
               onChange={(value) => {
                 const newExtras = { ...localExtras, [def.name]: value };
                 setLocalExtras(newExtras);
-                scheduleExtrasSave(newExtras);
+                scheduleExtrasSave(def.name, value);
               }}
             />
           ))}

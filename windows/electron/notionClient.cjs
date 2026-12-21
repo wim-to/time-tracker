@@ -37,7 +37,8 @@ const TIMEOUT_MESSAGE = 'Notion did not answer in time. Check your internet conn
 
 const tokenOf = (auth) => (typeof auth === 'string' ? auth : auth?.token?.() || '');
 
-async function notionFetch(auth, method, endpoint, body, { timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+/** `repeatable: false`: not sent again after a server error, because Notion may have carried it out. */
+async function notionFetch(auth, method, endpoint, body, { timeoutMs = REQUEST_TIMEOUT_MS, repeatable = true } = {}) {
   let token = tokenOf(auth);
   if (!token) throw new Error(NOT_SIGNED_IN);
   let renewed = false;
@@ -73,7 +74,7 @@ async function notionFetch(auth, method, endpoint, body, { timeoutMs = REQUEST_T
     }
 
     const message = data.message || `Notion API error (HTTP ${response.status})`;
-    const retryable = response.status === 429 || response.status >= 500;
+    const retryable = response.status === 429 || (repeatable && response.status >= 500);
     if (!retryable || attempt >= MAX_ATTEMPTS - 1) throw new Error(message);
 
     const retryAfterMs = Number(response.headers.get('Retry-After')) * 1000;
@@ -82,6 +83,31 @@ async function notionFetch(auth, method, endpoint, body, { timeoutMs = REQUEST_T
       : 500 * 2 ** attempt;
     await sleep(Math.min(10_000, Math.max(300, backoffMs)));
   }
+}
+
+/** The longest text Notion takes in one piece of a title or text property. */
+const MAX_TEXT_LENGTH = 2000;
+
+/** Property values with texts longer than that split over several pieces, never inside an emoji. */
+function splitLongTexts(properties) {
+  const splitPiece = (piece) => {
+    const content = piece?.text?.content;
+    if (typeof content !== 'string' || content.length <= MAX_TEXT_LENGTH) return [piece];
+    const pieces = [];
+    for (let from = 0; from < content.length; ) {
+      let to = Math.min(from + MAX_TEXT_LENGTH, content.length);
+      if (to < content.length && /[\uD800-\uDBFF]/.test(content[to - 1])) to -= 1;
+      pieces.push({ ...piece, text: { ...piece.text, content: content.slice(from, to) } });
+      from = to;
+    }
+    return pieces;
+  };
+  return Object.fromEntries(
+    Object.entries(properties).map(([name, value]) => {
+      const kind = ['title', 'rich_text'].find((k) => Array.isArray(value?.[k]));
+      return [name, kind ? { ...value, [kind]: value[kind].flatMap(splitPiece) } : value];
+    })
+  );
 }
 
 /**
@@ -191,7 +217,7 @@ async function listUsers(auth) {
 async function createTimeEntry(auth, { dbId, title, startISO, projectId, props, extra }) {
   const data = await notionFetch(auth, 'POST', '/pages', {
     parent: { database_id: dbId },
-    properties: {
+    properties: splitLongTexts({
       ...(extra || {}),
       [props.timeEntryTitleProp]: {
         title: [{ text: { content: title } }],
@@ -205,8 +231,8 @@ async function createTimeEntry(auth, { dbId, title, startISO, projectId, props, 
       ...(projectId && props.timeEntryRelationProp
         ? { [props.timeEntryRelationProp]: { relation: [{ id: projectId }] } }
         : {}),
-    },
-  });
+    }),
+  }, { repeatable: false });
   return { pageId: data.id };
 }
 
@@ -285,7 +311,7 @@ async function deletePage(auth, pageId) {
 
 async function updatePageProperties(auth, pageId, properties) {
   const filtered = Object.fromEntries(Object.entries(properties).filter(([, v]) => v != null));
-  await notionFetch(auth, 'PATCH', `/pages/${pageId}`, { properties: filtered });
+  await notionFetch(auth, 'PATCH', `/pages/${pageId}`, { properties: splitLongTexts(filtered) });
   return { ok: true };
 }
 

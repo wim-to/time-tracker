@@ -150,6 +150,31 @@ test('a device whose clock is far ahead cannot lock the others out', async () =>
   assert.equal([...stored.values()][0].updatedAt, '2026-12-04T09:59:00.000Z');
 });
 
+test('a push based on a copy that has changed since is refused, whatever its date', async () => {
+  const T1 = '2026-10-31T10:00:00.000Z';
+  const T2 = '2026-10-31T11:00:00.000Z';
+  const T3 = '2026-10-31T12:00:00.000Z';
+  assert.equal((await call('PUT', 'tok-alice', { payload: payload(T1, 'First'), base: null })).status, 200);
+  assert.equal((await call('PUT', 'tok-alice-phone', { payload: payload(T2, 'Phone'), base: T1 })).status, 200);
+  // The PC still thinks T1 is stored: it gets the phone's copy to merge with first.
+  const refused = await call('PUT', 'tok-alice', { payload: payload(T3, 'PC'), base: T1 });
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).payload.workspaces[0].name, 'Phone');
+  assert.equal((await call('PUT', 'tok-alice', { payload: payload(T3, 'PC'), base: null })).status, 409);
+  assert.equal((await call('PUT', 'tok-alice', { payload: payload(T3, 'PC'), base: T2 })).status, 200);
+  // Deleted on the server since: nothing to lose, so it is stored again.
+  await call('DELETE', 'tok-alice');
+  assert.equal((await call('PUT', 'tok-alice', { payload: payload(T3, 'PC'), base: T2 })).status, 200);
+  // App versions that don't send a base keep "newer wins".
+  assert.equal((await call('PUT', 'tok-alice', { payload: payload('2026-10-31T13:00:00.000Z', 'Old app') })).status, 200);
+});
+
+test('a body that announces itself as oversized is refused without reading it', async () => {
+  const big = new Request(`${ORIGIN}/timer`, { method: 'POST', headers: { Authorization: 'Bearer tok-alice', 'Content-Length': String(MAX_PAYLOAD_BYTES + 1) }, body: '{}' });
+  assert.equal((await handleRequest(big, env, notion.fetchImpl)).status, 413);
+  assert.equal(notion.calls.length, 0);
+});
+
 test('payload check', () => {
   assert.equal(isValidPayload(payload('2026-10-31T10:00:00.000Z')), true);
   assert.equal(isValidPayload(null), false);

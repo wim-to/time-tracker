@@ -14,7 +14,7 @@ import {
 } from './auth.js';
 import { messagePage } from './page.js';
 import { handleDevices, handleTimer } from './push.js';
-import { handleSettings, SettingsStore } from './sync.js';
+import { handleSettings, MAX_PAYLOAD_BYTES, SettingsStore } from './sync.js';
 
 export { SettingsStore };
 
@@ -36,6 +36,7 @@ async function readJson(request) {
 export async function handleRequest(request, env, fetchImpl = fetch) {
   const url = new URL(request.url);
   const language = request.headers.get('Accept-Language');
+  if (Number(request.headers.get('Content-Length')) > MAX_PAYLOAD_BYTES) return json(413, { error: 'too_large' });
 
   if (request.method === 'GET' && url.pathname === '/start') {
     const data = parseStart(url.searchParams);
