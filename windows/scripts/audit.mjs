@@ -12,6 +12,15 @@ import { evaluateAudit, staleWarning } from './audit-lib.mjs';
 // An id that no longer shows up in the audit gives a warning on the run: remove it from this list then.
 const EXCEPTIONS = [
   {
+    package: 'plist',
+    reason:
+      'Only fixed in plist 5. electron-builder (app-builder-lib, @electron/osx-sign, ' +
+      '@electron/universal) asks for plist 3. plist reads Apple property lists while macOS apps ' +
+      'are built; this app only builds for Windows and plist is not part of the installed app.',
+    until: 'electron-builder accepts plist 5: update it, run `npm audit fix` and delete this entry.',
+    ids: ['GHSA-rwwr-mcmf-whxp'],
+  },
+  {
     package: 'tar',
     reason:
       'Only fixed in tar 8. electron-builder (app-builder-lib, node-gyp) still asks for tar 7, so ' +
