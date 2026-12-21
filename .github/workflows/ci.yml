@@ -5,6 +5,11 @@
 #  - "Android": release-script tests, unit tests, lint, debug + release builds, and the debug
 #    APK attached to the run so it can be tested on a phone.
 #  - "Worker": unit tests of the "Sign in with Notion" Cloudflare Worker (worker/).
+#
+# Pull requests from Claude Code branches (claude/...) skip the lint and test steps: the Claude
+# session runs them itself before it pushes (CLAUDE.md, "Workflow"). They still build and smoke-test
+# the installer and APKs and audit the dependencies. Pushes to main and every other pull request
+# (Dependabot) run everything, and the release workflow only publishes a commit whose CI on main passed.
 name: CI
 
 on:
@@ -15,6 +20,10 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # false only on pull requests from claude/ branches; see the note at the top (docs/decisions.md, 2026-12-21).
+  RUN_CHECKS: ${{ github.event_name != 'pull_request' || !startsWith(github.head_ref, 'claude/') }}
 
 concurrency:
   # A new push to the same pull request cancels the older, now outdated, run.
@@ -44,9 +53,11 @@ jobs:
         run: npm ci
 
       - name: Lint
+        if: env.RUN_CHECKS == 'true'
         run: npm run lint
 
       - name: Unit tests
+        if: env.RUN_CHECKS == 'true'
         run: npm test
 
       - name: Build the UI
@@ -158,6 +169,7 @@ jobs:
           node-version-file: windows/.nvmrc
 
       - name: Unit tests
+        if: env.RUN_CHECKS == 'true'
         run: npm test
 
   android:
@@ -188,12 +200,15 @@ jobs:
           cache-provider: basic
 
       - name: Test release scripts
+        if: env.RUN_CHECKS == 'true'
         run: python3 -m unittest discover -s scripts/tests -v
 
       - name: Unit tests
+        if: env.RUN_CHECKS == 'true'
         run: ./gradlew testDebugUnitTest
 
       - name: Lint
+        if: env.RUN_CHECKS == 'true'
         run: ./gradlew lintDebug
 
       - name: Build debug and release APKs

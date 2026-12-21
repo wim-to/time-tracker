@@ -89,17 +89,17 @@ Use `gradlew.bat` on Windows. Android Studio writes `local.properties` with the 
 
 ## Release builds (CI)
 
-`.github/workflows/ci.yml` checks every pull request and every push to `main` (an outdated run of the same pull request is cancelled):
-- **Windows checks** (Linux): lint, unit tests, renderer build, and a vulnerability check of the packages that ship in the app and of every other package ([testing.md](testing.md#vulnerability-check-ci)).
+`.github/workflows/ci.yml` checks every pull request and every push to `main` (an outdated run of the same pull request is cancelled). On pull requests from Claude Code (`claude/` branches) it skips the lint and test steps marked below, because the Claude session already ran them; pushes to `main` and other pull requests run everything:
+- **Windows checks** (Linux): lint\*, unit tests\*, renderer build, and a vulnerability check of the packages that ship in the app and of every other package ([testing.md](testing.md#vulnerability-check-ci)).
 - **Windows build** (Windows): builds the Dev installer, installs it silently, starts it, checks its window, uninstalls it, and attaches the installer to the run (**Checks → CI → Artifacts**).
-- **Android**: release-script tests, unit tests, lint (errors fail), debug and release builds, and `TimeTracker-<version>-debug.apk` attached to the run. It installs as *Time Tracker Dev* next to the real app. Test and lint reports are attached too.
+- **Android**: release-script tests\*, unit tests\*, lint\* (errors fail), debug and release builds, and `TimeTracker-<version>-debug.apk` attached to the run. It installs as *Time Tracker Dev* next to the real app. Test and lint reports are attached too.
 
 `.github/workflows/release.yml` builds both apps on tag pushes (`v*`) and on **Run workflow**.
 
 - **Version:** taken from the tag, or bumped from the latest tag (`patch`, `minor`, `major`). `none` builds without publishing. The Android version code is `major × 10000 + minor × 100 + patch`.
-- **Refuses to publish** from outside `main`, when the tag or release already exists, when the version isn't higher than the previous release, or with no commits since it.
-- **Windows job:** `npm ci`, sets the package version, lint, `npm test`, builds the installer (`dist`, or `dist:dev` for a build-only run), then installs, starts and uninstalls it with `windows/scripts/smoke-test-installer.ps1`. A release also keeps `latest.yml` and the `.blockmap` for the update check.
-- **Android job:** decodes the keystore secret (`android/scripts/decode_keystore.py`), checks the keystore password, alias and key password (`VerifySigningKey.java`) before building, writes `android/keystore.properties`, runs the unit tests and lint, and builds with `-PappVersionName` and `-PappVersionCode`. It builds a debug APK when the secrets are missing and nothing is published.
+- **Refuses to publish** from outside `main`, when the tag or release already exists, when the version isn't higher than the previous release, with no commits since it, or when the CI run for the commit on `main` did not pass (it waits up to 20 minutes while that run is still going). Lint and tests are not run again in the release.
+- **Windows job:** `npm ci`, sets the package version, builds the installer (`dist`, or `dist:dev` for a build-only run), then installs, starts and uninstalls it with `windows/scripts/smoke-test-installer.ps1`. A release also keeps `latest.yml` and the `.blockmap` for the update check.
+- **Android job:** decodes the keystore secret (`android/scripts/decode_keystore.py`), checks the keystore password, alias and key password (`VerifySigningKey.java`) before building, writes `android/keystore.properties` and builds with `-PappVersionName` and `-PappVersionCode`. It builds a debug APK when the secrets are missing and nothing is published.
 - **Publish job:** the only job with write access. Creates the tag and the GitHub Release with `gh release create`, attaching `TimeTracker-Setup-x.y.z.exe` with `latest.yml` and its `.blockmap` (what installed Windows apps read to update themselves), `TimeTracker-x.y.z.apk` and `TimeTracker-x.y.z-mapping.txt` (R8's map, to read crash stack traces from the release build).
 - **Version maths** (next version, version code, "is newer") is in `android/scripts/release_version.py`, unit tested, for both apps.
 

@@ -15,7 +15,7 @@ npm run audit:all   # known vulnerabilities in every dependency (needs the inter
 
 The tests import only pure modules and the Zustand store with a stubbed `window.notionAPI`, so they run without Electron. On a fresh checkout, `npm install --ignore-scripts` is enough and skips downloading the Electron binary.
 
-CI (`.github/workflows/ci.yml`) runs lint and `npm test` on every pull request and push to `main`, and the release workflow runs them again before building the installer. A failing test blocks the merge and the release.
+CI (`.github/workflows/ci.yml`) runs lint and `npm test` on every push to `main` and on pull requests that don't come from a Claude Code session; a Claude session runs them itself before pushing its `claude/` branch, so CI skips them there and only builds and checks the installer. The release workflow publishes only a commit whose CI run on `main` passed (it waits for that run if it is still going), so a failing test blocks the release.
 
 **Installer smoke test (Windows, in CI).** On every pull request and before every release, `windows/scripts/smoke-test-installer.ps1` installs the installer silently on a Windows machine, checks the Start menu shortcut, starts the installed app with all Electron fuses on, waits for its window (titled *Time Tracker*), checks it doesn't crash, and uninstalls it. Pull requests use the *Dev* installer, which is attached to the run so it can be tried by hand without touching the real app.
 
@@ -29,7 +29,7 @@ python3 -m unittest discover -s scripts/tests    # scripts (version maths, keyst
 
 Android emulator tests (by hand only, see below): the debug APK on a real Android emulator, run with `bash scripts/emulator-flows.sh` from `android/`.
 
-The unit tests cover the sync payload: round trips, the shapes the Windows app writes, rejecting invalid payloads, and the JSON helpers. CI runs the script tests, unit tests and lint, then builds the debug and release APKs, so compile and R8 errors fail the check too; the release workflow runs the unit tests and lint again before the signed build. Test and lint reports are attached to every CI run (`android-reports`).
+The unit tests cover the sync payload: round trips, the shapes the Windows app writes, rejecting invalid payloads, and the JSON helpers. CI runs the script tests, unit tests and lint (not on pull requests from `claude/` branches, whose session already ran them), then builds the debug and release APKs, so compile and R8 errors fail the check too; the release workflow publishes only a commit whose CI run on `main` passed. Test and lint reports are attached to every CI run (`android-reports`).
 
 ## Android emulator tests
 

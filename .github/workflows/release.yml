@@ -9,7 +9,9 @@
 #   - Or push a tag yourself: git tag v1.2.3 && git push origin v1.2.3
 #
 # It refuses to publish when: not on main, the tag/release already exists, the new version is
-# not higher than the previous one, or nothing changed since the previous release. The Windows
+# not higher than the previous one, nothing changed since the previous release, or the CI run for
+# this commit on main did not pass (it waits up to 20 minutes while that run is still going). Lint and tests run
+# there, not again here. The Windows
 # installer is installed, started and uninstalled on a Windows machine first.
 #
 # Signing the APK uses four repository secrets (see docs/installation.md): ANDROID_KEYSTORE_BASE64,
@@ -39,7 +41,12 @@ jobs:
   plan:
     name: Decide the version
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Includes up to 20 minutes waiting for CI on the commit being released.
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      # To read the CI run of the commit being released.
+      actions: read
     outputs:
       publish: ${{ steps.plan.outputs.publish }}
       tag: ${{ steps.plan.outputs.tag }}
@@ -115,6 +122,31 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Releasing $tag (Android versionCode $code); previous release: ${previous:-none}."
 
+      - name: Check that CI passed on this commit
+        # Tests and lint run in CI on every push to main; a release builds what CI already passed
+        # instead of running them again (docs/decisions.md, 2026-12-21). Waits while that run is busy.
+        if: steps.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 40); do
+            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=20" \
+              --jq 'if any(.workflow_runs[]; .conclusion == "success") then "passed"
+                    elif any(.workflow_runs[]; .status != "completed") then "running"
+                    elif (.workflow_runs | length) == 0 then "missing"
+                    else "failed" end')"
+            case "$state" in
+              passed) echo "CI passed on $GITHUB_SHA."; exit 0 ;;
+              failed) echo "::error title=Release refused::CI failed on this commit of main. Fix main first."; exit 1 ;;
+              missing) [ "$attempt" -le 10 ] || { echo "::error title=Release refused::No CI run on main for this commit."; exit 1; } ;;
+            esac
+            echo "CI on this commit is $state; checking again in 30 seconds."
+            sleep 30
+          done
+          echo "::error title=Release refused::CI on this commit did not finish within 20 minutes."
+          exit 1
+
   windows:
     name: Windows installer
     needs: plan
@@ -152,9 +184,6 @@ jobs:
       - name: Set the version
         shell: bash
         run: npm version "$VERSION" --no-git-tag-version --allow-same-version
-
-      - name: Lint and unit tests
-        run: npm run lint && npm test
 
       # A release builds the real app; a build-only run builds the Dev app, which installs next
       # to the real one, so trying it never replaces your installed app or its settings.
@@ -283,9 +312,6 @@ jobs:
           } > keystore.properties
           echo "signed=true" >> "$GITHUB_OUTPUT"
           echo "Signing key verified."
-
-      - name: Test and lint
-        run: ./gradlew testDebugUnitTest lintDebug
 
       - name: Build APK
         id: build
