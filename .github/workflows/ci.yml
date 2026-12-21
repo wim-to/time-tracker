@@ -26,9 +26,10 @@ env:
   RUN_CHECKS: ${{ github.event_name != 'pull_request' || !startsWith(github.head_ref, 'claude/') }}
 
 concurrency:
-  # A new push to the same pull request cancels the older, now outdated, run.
+  # A new push cancels the older, now outdated, run: on a pull request, and on main, where a burst
+  # of merges then only tests the newest commit (docs/decisions.md, 2026-12-21).
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   windows:

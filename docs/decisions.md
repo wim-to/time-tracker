@@ -1,5 +1,20 @@
 # Technical decisions
 
+## 2026-12-21: A release checks CI once, and CI on main tests only the newest commit
+
+Three changes merged one after another made a release give up: CI ran on `main` for each of them,
+and the release waited (up to 20 minutes) on a runner for the run on its own commit. That waiting
+cost Actions minutes, and so did testing commits that were replaced minutes later. Now:
+- CI on `main` cancels an older run as soon as a newer commit arrives, as on pull requests, so a
+  burst of merges only tests the newest commit.
+- The release checks CI on its commit once. Green: it builds. Still running, or stopped because
+  newer changes arrived: it stops within a minute and asks to run the release again once CI on the
+  newest commit of `main` is green. Failed: it refuses, as before.
+
+Wim's goal: no test runs twice and no runner sits waiting. Rejected: a longer wait (still billed
+while waiting) and starting the release from CI's completion (a release needs its patch/minor/major
+choice, which a CI run can't pass on).
+
 ## 2026-12-21: Lint and tests run once, not three times
 
 Claude Code sessions run lint and the unit tests themselves before they push (CLAUDE.md,

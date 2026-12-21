@@ -10,7 +10,7 @@
 #
 # It refuses to publish when: not on main, the tag/release already exists, the new version is
 # not higher than the previous one, nothing changed since the previous release, or the CI run for
-# this commit on main did not pass (it waits up to 20 minutes while that run is still going). Lint and tests run
+# this commit on main did not pass (checked once: a release started while CI is still running stops). Lint and tests run
 # there, not again here. The Windows
 # installer is installed, started and uninstalled on a Windows machine first.
 #
@@ -41,8 +41,7 @@ jobs:
   plan:
     name: Decide the version
     runs-on: ubuntu-latest
-    # Includes up to 20 minutes waiting for CI on the commit being released.
-    timeout-minutes: 25
+    timeout-minutes: 5
     permissions:
       contents: read
       # To read the CI run of the commit being released.
@@ -124,28 +123,31 @@ jobs:
 
       - name: Check that CI passed on this commit
         # Tests and lint run in CI on every push to main; a release builds what CI already passed
-        # instead of running them again (docs/decisions.md, 2026-12-21). Waits while that run is busy.
+        # instead of running them again (docs/decisions.md, 2026-12-21).
         if: steps.plan.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for attempt in $(seq 1 40); do
+          # Checks once instead of waiting: a job that waits on a runner still costs Actions minutes.
+          # Only a run that hasn't shown up yet (a few seconds after a push) is waited for, briefly.
+          for attempt in $(seq 1 8); do
             state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=20" \
               --jq 'if any(.workflow_runs[]; .conclusion == "success") then "passed"
                     elif any(.workflow_runs[]; .status != "completed") then "running"
                     elif (.workflow_runs | length) == 0 then "missing"
+                    elif all(.workflow_runs[]; .conclusion == "cancelled") then "cancelled"
                     else "failed" end')"
-            case "$state" in
-              passed) echo "CI passed on $GITHUB_SHA."; exit 0 ;;
-              failed) echo "::error title=Release refused::CI failed on this commit of main. Fix main first."; exit 1 ;;
-              missing) [ "$attempt" -le 10 ] || { echo "::error title=Release refused::No CI run on main for this commit."; exit 1; } ;;
-            esac
-            echo "CI on this commit is $state; checking again in 30 seconds."
-            sleep 30
+            [ "$state" = missing ] || break
+            sleep 15
           done
-          echo "::error title=Release refused::CI on this commit did not finish within 20 minutes."
-          exit 1
+          case "$state" in
+            passed) echo "CI passed on $GITHUB_SHA." ;;
+            running) echo "::error title=Release not started yet::CI on this commit of main is still running. Run the release again once it is green."; exit 1 ;;
+            cancelled) echo "::error title=Release not started yet::CI on this commit was stopped because newer changes reached main. Run the release again once CI on the newest commit is green."; exit 1 ;;
+            missing) echo "::error title=Release refused::No CI run on main for this commit."; exit 1 ;;
+            *) echo "::error title=Release refused::CI failed on this commit of main. Fix main first."; exit 1 ;;
+          esac
 
   windows:
     name: Windows installer
