@@ -14,7 +14,17 @@ export function errorMessage(err) {
     /^Error invoking remote method '[^']+':\s*(Error:\s*)?/,
     ''
   );
-  return message === NOT_SIGNED_IN ? t('errorNotSignedIn') : message;
+  if (message === NOT_SIGNED_IN) return t('errorNotSignedIn');
+  return isConnectionError(message) ? t('errorNoConnection') : message;
+}
+
+/**
+ * True for the messages the main process gives when Notion or the sign-in server can't be reached
+ * or doesn't answer (electron/notionClient.cjs, notionAuth.cjs, settingsSync.cjs). Same rule as
+ * Android's NotionErrors.kt.
+ */
+export function isConnectionError(message) {
+  return /(^|\()Network error|^Notion did not answer in time/.test(message || '');
 }
 
 /** True when the user stopped "Sign in with Notion" themselves; nothing to report then. */

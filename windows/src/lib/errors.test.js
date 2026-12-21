@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { errorMessage, isSignInCancelled } from './errors.js';
+import { errorMessage, isConnectionError, isPageDeletedError, isSignInCancelled } from './errors.js';
 
 test('strips the IPC wrapper from error messages', () => {
   const err = new Error("Error invoking remote method 'notion:create': Error: Could not find database");
@@ -16,4 +16,24 @@ test('"not signed in" from the main process becomes a readable message', () => {
 test('a sign-in the user cancelled is recognised', () => {
   assert.equal(isSignInCancelled(new Error("Error invoking remote method 'auth:signIn': Error: SIGN_IN_CANCELLED")), true);
   assert.equal(isSignInCancelled(new Error('Notion sign-in failed (invalid_grant)')), false);
+});
+
+test('no connection becomes a readable message without technical detail', () => {
+  for (const detail of [
+    'Network error reaching Notion: fetch failed',
+    'Network error reaching the sync server: The operation was aborted due to timeout',
+    'Notion did not answer in time. Check your internet connection and try again.',
+  ]) {
+    const shown = errorMessage(new Error(`Error invoking remote method 'notion:create': Error: ${detail}`));
+    assert.equal(shown, "Can't connect. Check your internet connection and try again.");
+  }
+  assert.equal(isConnectionError('Could not find database: Network errors'), false);
+});
+
+test('only a page Notion says is gone counts as deleted', () => {
+  assert.equal(isPageDeletedError('Could not find page with ID: 1f4'), true);
+  assert.equal(isPageDeletedError("Can't edit block that is archived. You must unarchive the block before editing."), true);
+  assert.equal(isPageDeletedError('Notion API error (HTTP 404)'), true);
+  assert.equal(isPageDeletedError('Could not find property 404-review'), false);
+  assert.equal(isPageDeletedError(undefined), false);
 });

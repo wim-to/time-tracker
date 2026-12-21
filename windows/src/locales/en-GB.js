@@ -113,6 +113,7 @@ export default {
   toastSignInFailed: 'Sign-in failed',
   toastSignInExpired: 'Your Notion sign-in has expired. Sign in again in Settings.',
   errorNotSignedIn: 'Not signed in to Notion. Sign in in Settings.',
+  errorNoConnection: "Can't connect. Check your internet connection and try again.",
   toastProjectAdded: 'Workspace "{name}" added.',
   toastProjectsError: 'Could not load projects',
   toastStartError: 'Could not start timer',

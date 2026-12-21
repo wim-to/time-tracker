@@ -209,6 +209,7 @@
     <string name="title_select_end_time">Eindtijd kiezen</string>
     <string name="title_info">Informatie</string>
     <string name="error_not_signed_in">Niet aangemeld bij Notion. Meld je aan in Instellingen.</string>
+    <string name="error_no_connection">Geen verbinding. Controleer je internetverbinding en probeer het opnieuw.</string>
     <string name="error_stop_from_notification_failed">Stoppen mislukt. Open de app om het opnieuw te proberen</string>
     <string name="section_expanded">Uitgevouwen</string>
     <string name="section_collapsed">Ingevouwen</string>

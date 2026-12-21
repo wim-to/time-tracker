@@ -113,6 +113,7 @@ export default {
   toastSignInFailed: 'La connexion a échoué',
   toastSignInExpired: 'Votre connexion à Notion a expiré. Reconnectez-vous dans les Paramètres.',
   errorNotSignedIn: 'Non connecté à Notion. Connectez-vous dans les Paramètres.',
+  errorNoConnection: 'Connexion impossible. Vérifiez votre connexion Internet et réessayez.',
   toastProjectAdded: 'Espace de travail "{name}" ajouté.',
   toastProjectsError: 'Impossible de charger les projets',
   toastStartError: 'Impossible de démarrer le minuteur',

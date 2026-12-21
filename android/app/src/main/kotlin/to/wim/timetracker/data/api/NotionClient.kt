@@ -27,7 +27,9 @@ interface NotionAuth {
 }
 
 /** Thrown when there is no (longer a) Notion sign-in; the UI asks to sign in. */
-class NotSignedInException : Exception("Not signed in to Notion. Sign in in Settings.")
+class NotSignedInException : Exception(MESSAGE) {
+    companion object { const val MESSAGE = "Not signed in to Notion. Sign in in Settings." }
+}
 
 class NotionClient {
     private val BASE_URL = "https://api.notion.com/v1"

@@ -113,6 +113,7 @@ export default {
   toastSignInFailed: 'No se pudo iniciar sesión',
   toastSignInExpired: 'Tu sesión de Notion ha caducado. Vuelve a iniciar sesión en Ajustes.',
   errorNotSignedIn: 'No has iniciado sesión en Notion. Inicia sesión en Ajustes.',
+  errorNoConnection: 'No se puede conectar. Comprueba tu conexión a Internet e inténtalo de nuevo.',
   toastProjectAdded: 'Espacio de trabajo "{name}" añadido.',
   toastProjectsError: 'No se pudieron cargar los proyectos',
   toastStartError: 'No se pudo iniciar el temporizador',

@@ -209,6 +209,7 @@
     <string name="title_select_end_time">Endzeit wählen</string>
     <string name="title_info">Information</string>
     <string name="error_not_signed_in">Nicht bei Notion angemeldet. Melde dich in den Einstellungen an.</string>
+    <string name="error_no_connection">Keine Verbindung. Prüfe deine Internetverbindung und versuche es erneut.</string>
     <string name="error_stop_from_notification_failed">Stoppen fehlgeschlagen. App öffnen und erneut versuchen</string>
     <string name="section_expanded">Ausgeklappt</string>
     <string name="section_collapsed">Eingeklappt</string>

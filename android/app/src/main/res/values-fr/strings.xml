@@ -210,6 +210,7 @@
     <string name="title_select_end_time">Choisir l\'heure de fin</string>
     <string name="title_info">Informations</string>
     <string name="error_not_signed_in">Non connecté à Notion. Connectez-vous dans les Paramètres.</string>
+    <string name="error_no_connection">Connexion impossible. Vérifiez votre connexion Internet et réessayez.</string>
     <string name="error_stop_from_notification_failed">Échec de l\'arrêt. Ouvrez l\'application pour réessayer</string>
     <string name="section_expanded">Développé</string>
     <string name="section_collapsed">Réduit</string>

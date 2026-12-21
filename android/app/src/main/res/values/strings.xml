@@ -209,6 +209,7 @@
     <string name="title_select_end_time">Select end time</string>
     <string name="title_info">Information</string>
     <string name="error_not_signed_in">Not signed in to Notion. Sign in in Settings.</string>
+    <string name="error_no_connection">Can\'t connect. Check your internet connection and try again.</string>
     <string name="error_stop_from_notification_failed">Stopping failed. Open the app to try again</string>
     <string name="section_expanded">Expanded</string>
     <string name="section_collapsed">Collapsed</string>

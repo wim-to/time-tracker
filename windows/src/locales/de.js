@@ -113,6 +113,7 @@ export default {
   toastSignInFailed: 'Anmeldung fehlgeschlagen',
   toastSignInExpired: 'Deine Notion-Anmeldung ist abgelaufen. Melde dich in den Einstellungen erneut an.',
   errorNotSignedIn: 'Nicht bei Notion angemeldet. Melde dich in den Einstellungen an.',
+  errorNoConnection: 'Keine Verbindung. Prüfe deine Internetverbindung und versuche es erneut.',
   toastProjectAdded: 'Workspace "{name}" hinzugefügt.',
   toastProjectsError: 'Projekte konnten nicht geladen werden',
   toastStartError: 'Timer konnte nicht gestartet werden',

@@ -41,7 +41,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import to.wim.timetracker.ui.components.readableError
 import to.wim.timetracker.ui.components.parseWorkspaceColor
 import to.wim.timetracker.ui.theme.DragHandle
 import to.wim.timetracker.ui.theme.readableWidth
@@ -1487,9 +1489,9 @@ private fun localisedMessage(raw: String): String {
         "extras_load_failed" -> R.string.error_extras_load_failed
         "extras_missing_props" -> R.string.error_extras_missing_props
         else -> null
-    } ?: return raw
+    } ?: return LocalResources.current.readableError(raw)
     val text = stringResource(resId)
-    return if (detail.isBlank()) text else "$text: $detail"
+    return if (detail.isBlank()) text else "$text: ${LocalResources.current.readableError(detail)}"
 }
 
 /** True for the validation messages that the user fixes by filling the form in,

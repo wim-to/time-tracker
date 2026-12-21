@@ -210,6 +210,7 @@
     <string name="title_select_end_time">Elegir hora de fin</string>
     <string name="title_info">Información</string>
     <string name="error_not_signed_in">No has iniciado sesión en Notion. Inicia sesión en Ajustes.</string>
+    <string name="error_no_connection">No se puede conectar. Comprueba tu conexión a Internet e inténtalo de nuevo.</string>
     <string name="error_stop_from_notification_failed">Error al detener: abra la aplicación para reintentar</string>
     <string name="section_expanded">Desplegado</string>
     <string name="section_collapsed">Contraído</string>

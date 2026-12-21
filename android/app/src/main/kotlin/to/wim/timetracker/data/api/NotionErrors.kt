@@ -7,3 +7,11 @@ private val PAGE_GONE = Regex(
 
 /** True when Notion says the entry no longer exists or is in the trash. Same wording as the Windows app checks (`errors.js`). */
 fun isPageDeletedError(message: String?): Boolean = message != null && PAGE_GONE.containsMatchIn(message)
+
+private val NO_CONNECTION = Regex("(^|\\()Network error")
+
+/** True for the messages the clients in this package give when a server can't be reached. Same rule as the Windows app (`errors.js`). */
+fun isConnectionError(message: String?): Boolean = message != null && NO_CONNECTION.containsMatchIn(message)
+
+/** True for [NotSignedInException]'s message, for errors that were only kept as text. */
+fun isNotSignedInError(message: String?): Boolean = message == NotSignedInException.MESSAGE
