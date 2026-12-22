@@ -39,7 +39,7 @@ interface TokenStore {
 }
 
 sealed interface SessionEvent {
-    /** [accountChanged]: another account's data was on this phone and has been removed. */
+    /** [accountChanged]: another account's data was on this phone and has been set aside. */
     data class SignedIn(val workspaceName: String, val accountChanged: Boolean = false) : SessionEvent
 
     data class SignInFailed(val message: String) : SessionEvent
@@ -56,7 +56,7 @@ sealed interface SessionEvent {
 class NotionSession(
     private val store: TokenStore,
     private val api: AuthApi,
-    /** What on this phone belongs to an account; cleared when a different account signs in. */
+    /** What on this phone belongs to an account; set aside when a different account signs in. */
     private val accountData: AccountData? = null,
     /** Runs the switch to another account while no settings sync is under way. */
     private val whileNotSyncing: suspend (suspend () -> Boolean) -> Boolean = { it() },
@@ -106,6 +106,9 @@ class NotionSession(
         }
         when (val result = api.exchange(code!!, state!!, verifier!!)) {
             is AuthResult.Success -> {
+                // Signed in on top of another sign-in whose user was never recorded: last chance to
+                // learn it, or a colleague in the same workspace would count as the same account.
+                runCatching { claimAccountData() }
                 // Before the sign-in is stored, so nothing can sync or show the old data with it.
                 val userId = accountData?.let { runCatching { userIdOf(result.tokens.accessToken) }.getOrNull() }
                 val signedIn = AccountKey.of(result.tokens.workspaceId, userId)
@@ -137,7 +140,12 @@ class NotionSession(
         val owner = data.owner() ?: return
         if (owner.userId != null || owner.workspaceId != session.workspaceId) return
         val userId = runCatching { userIdOf(session.accessToken) }.getOrNull() ?: return
-        AccountKey.of(session.workspaceId, userId)?.let { data.setOwner(it) }
+        // Someone else can have signed in while Notion was asked: the data is theirs by then.
+        whileNotSyncing {
+            val sameSignIn = session.accessToken in currentSignInTokens && data.owner() == owner
+            if (sameSignIn) AccountKey.of(session.workspaceId, userId)?.let { data.setOwner(it) }
+            sameSignIn
+        }
     }
 
     fun signOut() {

@@ -9,7 +9,7 @@ import org.junit.Test
 
 class AccountSwitchTest {
     private class FakeData(var owner: AccountKey? = null) : AccountData {
-        var cleared = 0
+        var switched = 0
 
         override suspend fun owner() = owner
 
@@ -17,9 +17,9 @@ class AccountSwitchTest {
             owner = key
         }
 
-        override suspend fun clear() {
-            cleared += 1
-            owner = null
+        override suspend fun switchTo(key: AccountKey) {
+            switched += 1
+            owner = key
         }
     }
 
@@ -30,30 +30,30 @@ class AccountSwitchTest {
         val data = FakeData()
         assertFalse(AccountSwitch.onSignIn(data, alice))
         assertEquals(alice, data.owner)
-        assertEquals(0, data.cleared)
+        assertEquals(0, data.switched)
     }
 
     @Test
     fun `the same account signing in again keeps everything`() = runBlocking {
         val data = FakeData(alice)
         assertFalse(AccountSwitch.onSignIn(data, alice))
-        assertEquals(0, data.cleared)
+        assertEquals(0, data.switched)
         assertEquals(alice, data.owner)
     }
 
     @Test
-    fun `another Notion workspace removes the previous account's data`() = runBlocking {
+    fun `another Notion workspace sets the previous account's data aside`() = runBlocking {
         val data = FakeData(alice)
         assertTrue(AccountSwitch.onSignIn(data, AccountKey("ws-2", "alice")))
-        assertEquals(1, data.cleared)
+        assertEquals(1, data.switched)
         assertEquals(AccountKey("ws-2", "alice"), data.owner)
     }
 
     @Test
-    fun `another user in the same Notion workspace removes it too`() = runBlocking {
+    fun `another user in the same Notion workspace sets it aside too`() = runBlocking {
         val data = FakeData(alice)
         assertTrue(AccountSwitch.onSignIn(data, AccountKey("ws-1", "bob")))
-        assertEquals(1, data.cleared)
+        assertEquals(1, data.switched)
         assertEquals(AccountKey("ws-1", "bob"), data.owner)
     }
 
@@ -68,7 +68,7 @@ class AccountSwitchTest {
         val old = FakeData(AccountKey("ws-1", null))
         assertFalse(AccountSwitch.onSignIn(old, alice))
         assertEquals(alice, old.owner)
-        assertEquals(0, old.cleared)
+        assertEquals(0, old.switched)
     }
 
     @Test
@@ -76,7 +76,7 @@ class AccountSwitchTest {
         val data = FakeData(alice)
         assertFalse(AccountSwitch.onSignIn(data, null))
         assertEquals(alice, data.owner)
-        assertEquals(0, data.cleared)
+        assertEquals(0, data.switched)
     }
 
     @Test

@@ -60,7 +60,16 @@ class SettingsRepository(private val context: Context) : TokenStore, SyncStore {
     private val SETTINGS_UPDATED_AT_KEY = stringPreferencesKey("settings_updated_at")
     private val LAST_SYNCED_UPDATED_AT_KEY = stringPreferencesKey("last_synced_updated_at")
     private val SYNCED_SETTINGS_KEY = stringPreferencesKey("synced_settings")
+    private val SENT_SETTINGS_KEY = stringPreferencesKey("sent_settings")
     private val ACCOUNT_OWNER_KEY = stringPreferencesKey("account_owner")
+    private val OTHER_ACCOUNTS_KEY = stringPreferencesKey("other_accounts")
+
+    /** What belongs to a Notion account and is set aside for it, besides the synced preferences. */
+    private val accountKeys = listOf(
+        WORKSPACES_KEY, LAST_WORKSPACE_KEY, SETTINGS_UPDATED_AT_KEY, LAST_SYNCED_UPDATED_AT_KEY, SYNCED_SETTINGS_KEY, SENT_SETTINGS_KEY,
+    )
+    private val preferenceKeys = listOf(THEME_MODE_KEY, LOCALE_KEY, DATE_FORMAT_KEY, TIME_FORMAT_KEY)
+    private val preferenceSwitchKeys = listOf(SHOW_NOTION_LINK_KEY, SHOW_ARCHIVE_ACTION_KEY)
 
     private val encryptedPrefs: SharedPreferences by lazy {
         runCatching {
@@ -152,16 +161,32 @@ class SettingsRepository(private val context: Context) : TokenStore, SyncStore {
         context.dataStore.edit { prefs -> prefs[ACCOUNT_OWNER_KEY] = key.encode() }
     }
 
-    /** Removes what belongs to a Notion account. Theme, language, formats and the sync switch stay. */
-    suspend fun clearAccountData() {
+    /**
+     * Makes [to] the account of the stored data, in one step: sets the settings of the one before
+     * aside and brings back those [to] had here ([OtherAccounts]). Theme, language and formats are
+     * synced, so they go along: one account's would be sent to the devices of the other. An account
+     * that is new here starts with the ones in use. The running timer is not kept: the app finds it
+     * again in Notion. Dynamic color and the sync switch are this phone's.
+     */
+    suspend fun switchAccountData(to: AccountKey) {
         context.dataStore.edit { prefs ->
-            prefs.remove(WORKSPACES_KEY)
-            prefs.remove(LAST_WORKSPACE_KEY)
+            val mine = buildMap {
+                if (workspacesIn(prefs)?.isEmpty() == true) return@buildMap
+                for (key in accountKeys + preferenceKeys) prefs[key]?.let { put(key.name, it) }
+                for (key in preferenceSwitchKeys) prefs[key]?.let { put(key.name, it.toString()) }
+            }
+            val switched = OtherAccounts.switch(prefs[OTHER_ACCOUNTS_KEY], AccountKey.decode(prefs[ACCOUNT_OWNER_KEY]), mine, to)
+            fun <T : Any> put(key: Preferences.Key<T>, value: T?) {
+                if (value == null) prefs.remove(key) else prefs[key] = value
+            }
+            for (key in accountKeys) put(key, switched.restored?.get(key.name))
+            switched.restored?.let { theirs ->
+                for (key in preferenceKeys) put(key, theirs[key.name])
+                for (key in preferenceSwitchKeys) put(key, theirs[key.name]?.toBooleanStrictOrNull())
+            }
             prefs.remove(ACTIVE_TIMER_KEY)
-            prefs.remove(SETTINGS_UPDATED_AT_KEY)
-            prefs.remove(LAST_SYNCED_UPDATED_AT_KEY)
-            prefs.remove(SYNCED_SETTINGS_KEY)
-            prefs.remove(ACCOUNT_OWNER_KEY)
+            put(OTHER_ACCOUNTS_KEY, switched.stored)
+            prefs[ACCOUNT_OWNER_KEY] = to.encode()
         }
     }
 
@@ -205,6 +230,7 @@ class SettingsRepository(private val context: Context) : TokenStore, SyncStore {
                 // must be merged with that, not sent over it.
                 prefs.remove(LAST_SYNCED_UPDATED_AT_KEY)
                 prefs.remove(SYNCED_SETTINGS_KEY)
+                prefs.remove(SENT_SETTINGS_KEY)
             }
             updated = transform(stored.orEmpty())
             prefs[WORKSPACES_KEY] = json.encodeToString(updated)
@@ -345,6 +371,7 @@ class SettingsRepository(private val context: Context) : TokenStore, SyncStore {
             // Workspaces that can't be read are fetched again, as on a new phone.
             lastSyncedUpdatedAt = prefs[LAST_SYNCED_UPDATED_AT_KEY]?.takeIf { readable },
             synced = prefs[SYNCED_SETTINGS_KEY]?.takeIf { readable }?.let(::decodeSyncPayload),
+            sent = prefs[SENT_SETTINGS_KEY]?.takeIf { readable }?.let(::decodeSyncPayload),
         )
     }
 
@@ -382,6 +409,13 @@ class SettingsRepository(private val context: Context) : TokenStore, SyncStore {
     private fun rememberSynced(prefs: MutablePreferences, server: SyncPayload) {
         prefs[LAST_SYNCED_UPDATED_AT_KEY] = server.updatedAt
         prefs[SYNCED_SETTINGS_KEY] = encodeSyncPayload(server)
+        prefs.remove(SENT_SETTINGS_KEY)
+    }
+
+    override suspend fun markSending(sent: SyncPayload?) {
+        context.dataStore.edit { prefs ->
+            if (sent == null) prefs.remove(SENT_SETTINGS_KEY) else prefs[SENT_SETTINGS_KEY] = encodeSyncPayload(sent)
+        }
     }
 
     override suspend fun stopSyncing() {
@@ -389,6 +423,7 @@ class SettingsRepository(private val context: Context) : TokenStore, SyncStore {
             prefs[SYNC_ENABLED_KEY] = false
             prefs.remove(LAST_SYNCED_UPDATED_AT_KEY)
             prefs.remove(SYNCED_SETTINGS_KEY)
+            prefs.remove(SENT_SETTINGS_KEY)
         }
     }
 

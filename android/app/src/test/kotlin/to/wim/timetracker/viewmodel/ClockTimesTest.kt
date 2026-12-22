@@ -29,4 +29,15 @@ class ClockTimesTest {
         assertEquals(ms("2026-10-25T09:00:00+01:00"), ClockTimes.plusDays(ms("2026-10-24T09:00:00+02:00"), 1, brussels))
         assertEquals(ms("2026-10-24T09:00:00+02:00"), ClockTimes.plusDays(ms("2026-10-25T09:00:00+01:00"), -1, brussels))
     }
+
+    @Test
+    fun `a start changed around midnight goes to the day nearby`() {
+        fun nearest(start: String, hour: Int, minute: Int) = ClockTimes.iso(ClockTimes.nearest(start, hour, minute, brussels)!!)
+        assertEquals("2026-12-05T00:10:00+01:00", nearest("2026-12-04T23:50:00+01:00", 0, 10))
+        assertEquals("2026-12-04T23:50:00+01:00", nearest("2026-12-05T00:10:00+01:00", 23, 50))
+        assertEquals("2026-12-04T08:30:00+01:00", nearest("2026-12-04T09:00:00+01:00", 8, 30))
+        // Not nearby on any day: the same day, as before.
+        assertEquals("2026-12-04T21:30:00+01:00", nearest("2026-12-04T09:00:00+01:00", 21, 30))
+        assertNull(ClockTimes.nearest("2026-12-04", 9, 0, brussels))
+    }
 }

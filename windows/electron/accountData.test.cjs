@@ -71,7 +71,7 @@ test('another account starts empty: no workspaces, timer or sync times of the fi
   // With these empty, the first sync takes the new account's settings and uploads nothing.
   assert.equal(store.data.settingsUpdatedAt, null);
   assert.equal(store.data.lastSyncedUpdatedAt, null);
-  // This PC's own preferences stay.
+  // An account that is new here starts with the preferences in use on this PC.
   assert.equal(store.data.theme, 'dark');
   assert.equal(store.data.locale, 'nl-BE');
   assert.equal(store.data.alwaysOnTop, false);
@@ -166,6 +166,33 @@ test('a change the UI made for the previous account is not taken as the new acco
   assert.equal(accounts.isCurrent(seen), false);
   assert.equal(accounts.isCurrent(undefined), false);
   assert.equal(accounts.isCurrent(accounts.version()), true);
-  for (const key of ['workspaces', 'activeTimer', 'syncedSettings', 'settingsUpdatedAt', 'workspaces.0']) assert.equal(accounts.isAccountBound(key), true);
-  for (const key of ['theme', 'locale', 'alwaysOnTop']) assert.equal(accounts.isAccountBound(key), false);
+  for (const key of ['workspaces', 'activeTimer', 'syncedSettings', 'sentSettings', 'settingsUpdatedAt', 'workspaces.0', 'theme', 'locale']) assert.equal(accounts.isAccountBound(key), true);
+  for (const key of ['alwaysOnTop', 'miniMode']) assert.equal(accounts.isAccountBound(key), false);
+});
+
+test('theme, language and formats come back with the account they were chosen in', () => {
+  const store = memoryStore({ ...workSettings(), dataAccount: WORK });
+  const accounts = createAccountData(store);
+  accounts.signedInAs(HOME);
+  store.set('theme', 'light');
+  store.set('locale', 'fr');
+  store.set('alwaysOnTop', true);
+  accounts.signedInAs(WORK);
+  assert.equal(store.data.theme, 'dark');
+  assert.equal(store.data.locale, 'nl-BE');
+  // Never chosen: the default, not the other account's.
+  assert.equal(store.data.timeFormat, '24h');
+  // The window options are this PC's.
+  assert.equal(store.data.alwaysOnTop, true);
+});
+
+test('an account set aside by an earlier version gets the preferences it last synced', () => {
+  const store = memoryStore({
+    ...workSettings(),
+    dataAccount: WORK,
+    otherAccountsData: { [HOME]: { workspaces: [{ id: 'h' }], syncedSettings: { theme: 'light', locale: 'en' } } },
+  });
+  createAccountData(store).signedInAs(HOME);
+  assert.equal(store.data.theme, 'light');
+  assert.equal(store.data.locale, 'en');
 });

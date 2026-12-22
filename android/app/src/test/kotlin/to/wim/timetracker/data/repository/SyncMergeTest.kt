@@ -89,4 +89,35 @@ class SyncMergeTest {
         assertTrue(SyncMerge.sameSettings(settings(t1, ws("a")), settings(t2, ws("a"))))
         assertFalse(SyncMerge.sameSettings(settings(t1, ws("a")), settings(t1, ws("b"))))
     }
+
+    @Test
+    fun `a new name here and a new color there are both kept`() {
+        val base = settings(t1, ws("a").copy(color = "#111111", timeEntriesDbId = "db"))
+        val local = settings(t2, ws("a", "Renamed").copy(color = "#111111", timeEntriesDbId = "db"))
+        val remote = settings(t3, ws("a").copy(color = "#222222", timeEntriesDbId = "db2", roundingMinutes = 5))
+        for (merged in listOf(SyncMerge.merge(base, local, remote), SyncMerge.merge(base, remote, local))) {
+            assertEquals(ws("a", "Renamed").copy(color = "#222222", timeEntriesDbId = "db2", roundingMinutes = 5), merged.workspaces.single())
+        }
+    }
+
+    @Test
+    fun `a new order made here is not undone by something added there`() {
+        val base = settings(t1, ws("a"), ws("b"))
+        val local = settings(t2, ws("b"), ws("a"))
+        val remote = settings(t3, ws("a"), ws("b"), ws("c"))
+        assertEquals(listOf("b", "a", "c"), SyncMerge.merge(base, local, remote).workspaces.map { it.id })
+        assertEquals(listOf("b", "a", "c"), SyncMerge.merge(base, remote, local).workspaces.map { it.id })
+    }
+
+    @Test
+    fun `what the server has from an unanswered push is no change by another device`() {
+        val base = settings(t1, ws("a"))
+        val sent = settings(t2, ws("a", "Sent"), ws("b"), theme = "dark")
+        // Deleted, renamed and changed again here since; another device added one to what was sent.
+        val local = settings(t2, ws("a", "Later"), theme = "light")
+        val remote = settings(t3, ws("a", "Sent"), ws("b"), ws("c"), theme = "dark")
+        val merged = SyncMerge.merge(base, local, remote, sent)
+        assertEquals(listOf("Later", "c"), merged.workspaces.map { it.name })
+        assertEquals("light", merged.theme)
+    }
 }

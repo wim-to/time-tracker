@@ -59,7 +59,9 @@ time-tracker/
 │       ├── hooks/useIsDarkTheme.js
 │       ├── store/
 │       │   ├── useStore.js           All application state and actions (Zustand)
-│       │   └── useStore.test.js
+│       │   ├── useStore.test.js
+│       │   ├── accountSwitch.test.js     Another account signing in while something is under way
+│       │   └── syncDevices.test.js       Several simulated devices syncing with the worker's own code
 │       ├── lib/                      Pure helpers, each with a *.test.js where it has logic
 │       │   ├── rounding.js           Round to nearest N, minimum duration
 │       │   ├── format.js             Durations, dates, fallback titles, Notion datetimes
@@ -101,7 +103,7 @@ time-tracker/
             │   ├── data/
             │   │   ├── api/                  NotionClient (HTTP), AuthClient (sign-in server, PKCE), SyncClient (settings sync), DeviceClient (push registration), NotionErrors (what an error means), NotionJson (JSON helpers), SyncPayloadJson (sync payload)
             │   │   ├── models/Models.kt      Workspace, PropertyMap, Preset, ActiveTimer, SyncPayload, … (plus NotionValues: property values to and from text, and ShortcutIconColor: launcher shortcut colour)
-            │   │   └── repository/           SettingsRepository, NotionRepository, NotionSession (sign-in, token renewal), SettingsSyncer + SyncDecision + SyncMerge (settings sync), PushRegistrar + RemoteTimer (timer notifications from Windows), AccountOwner (AccountSwitch: data of one Notion account is removed when another signs in), StopRequirements + StopStart (what a stop checks first, and the start it writes)
+            │   │   └── repository/           SettingsRepository, NotionRepository, NotionSession (sign-in, token renewal), SettingsSyncer + SyncDecision + SyncMerge (settings sync), PushRegistrar + RemoteTimer (timer notifications from Windows), AccountOwner + OtherAccounts (AccountSwitch: data of one Notion account is set aside when another signs in), StopRequirements + StopStart (what a stop checks first, and the start it writes)
             │   ├── service/
             │   │   ├── TimerForegroundService.kt
             │   │   └── TimerPushService.kt   Firebase messages: a timer from Windows shows its notification here

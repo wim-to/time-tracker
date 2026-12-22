@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore, fetchExtraFieldDefs, setPendingEditsFlusher, setPendingEditsReader, setPendingEditsSender } from '../store/useStore.js';
-import { formatHHMM, formatElapsed, formatDateStr, formatTimeStr, parseTimeStr, addDays } from '../lib/format.js';
+import { formatHHMM, formatElapsed, formatDateStr, formatTimeStr, addDays, timeOnDate, nearestTime } from '../lib/format.js';
 import { t } from '../lib/i18n.js';
 import { buildPropertyValue, emptyValueFor, inputValuesFor } from '../lib/notionValues.js';
 import { getWorkspaceAccentColor, getWorkspaceSolidFillColor } from '../lib/color.js';
@@ -33,14 +33,6 @@ import {
   Clock20Regular,
   FlagCheckered20Regular,
 } from '@fluentui/react-icons';
-
-/** Combines the date of `base` with an "HH:MM" string from a time input. */
-function timeOnDate(base, hhmm) {
-  const { hours, minutes } = parseTimeStr(hhmm);
-  const result = new Date(base);
-  result.setHours(hours, minutes, 0, 0);
-  return result;
-}
 
 export default function Timer() {
   const settingsLoaded = useStore((s) => s.settingsLoaded);
@@ -465,8 +457,13 @@ function RunningView({
   // is. The browser presents it in the OS's own 12/24-hour convention.
   const [startInput, setStartInput] = useState(() => formatHHMM(new Date(timer.roundedStart)));
   const [endInput, setEndInput] = useState('');
-  const [localDesc, setLocalDesc] = useState(description);
-  const [localExtras, setLocalExtras] = useState({ ...extraValues });
+  // What was typed while this timer was starting is shown at once; the store is saving it.
+  const typedAtStart = () => {
+    const typed = useStore.getState().typedWhileStarting;
+    return typed?.pageId === timer.notionPageId ? typed : null;
+  };
+  const [localDesc, setLocalDesc] = useState(() => typedAtStart()?.description ?? description);
+  const [localExtras, setLocalExtras] = useState(() => ({ ...extraValues, ...typedAtStart()?.extraValues }));
 
   const selectedWorkspaceId = useStore((s) => s.selectedWorkspaceId);
 
@@ -560,14 +557,19 @@ function RunningView({
     // Another timer is shown (the old one's edits were sent when it was picked): start from its values.
     cancelPendingExtras();
     cancelPendingDescription();
+    const typed = typedAtStart();
+    if (typed) {
+      useStore.setState({ typedWhileStarting: null });
+      // Until they are saved a refresh must not undo them. Tried again here in case that failed.
+      for (const [name, value] of Object.entries(typed.extraValues)) scheduleExtrasSave(name, value);
+      setLocalDesc(typed.description);
+      setLocalExtras({ ...extraValues, ...typed.extraValues });
+      return;
+    }
     setLocalDesc(description);
     setLocalExtras({ ...extraValues });
   }, [timer.notionPageId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => () => {
-    clearTimeout(extrasTimeoutRef.current);
-    clearTimeout(descTimeoutRef.current);
-  }, []);
 
   // Extra field values (e.g. connected project) can arrive asynchronously
   // shortly after a running timer is loaded; re-sync the draft once they do.
@@ -583,7 +585,7 @@ function RunningView({
     }
     // Leaving the field without changing it writes nothing.
     if (startInput === current) return;
-    const changed = await updateStartTime(timeOnDate(timer.rawStart, startInput));
+    const changed = await updateStartTime(nearestTime(timer.rawStart, startInput));
     // Refused (a time in the future): show the start the entry still has.
     if (!changed) setStartInput(current);
   };
@@ -627,6 +629,16 @@ function RunningView({
   };
   const sendPendingEditsRef = useRef(sendPendingEdits);
   sendPendingEditsRef.current = sendPendingEdits;
+  // Leaving this view (Settings) doesn't wait for the saving delay: what was typed goes out now.
+  // Not when the timer is gone (stopped, or another Notion account signed in).
+  const leaveRef = useRef(null);
+  leaveRef.current = () => {
+    const state = useStore.getState();
+    if (state.timer.notionPageId === timer.notionPageId && !state.isStopping) sendPendingEdits();
+    cancelPendingDescription();
+    cancelPendingExtras();
+  };
+  useEffect(() => () => leaveRef.current(), []);
   const flushPendingEditsRef = useRef(flushPendingEdits);
   flushPendingEditsRef.current = flushPendingEdits;
   useEffect(() => {

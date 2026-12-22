@@ -8,7 +8,9 @@
  *  - 'pull':  the server has other settings and nothing was changed here; take them.
  *  - 'push':  this device has changes, made on the copy the server still has; or the server is
  *             empty and this device has something to share.
- *  - 'merge': both sides changed since they were last in step (mergeSettings).
+ *  - 'merge': both sides changed since they were last in step (mergeSettings), or the server's
+ *             copy is older than the one this device was in step with. The copy was deleted then,
+ *             and a device that had been away put its old settings there.
  *  - 'none':  nothing to do.
  *
  * A device that never synced and has no workspaces always takes the server's settings, also when
@@ -22,9 +24,19 @@ export function syncDecision(local, remote) {
   if (!remote) return localAt || hasSettings ? 'push' : 'none';
   if (!syncedAt && !hasSettings) return 'pull';
   const changedHere = localAt ? localAt !== syncedAt : hasSettings;
+  if (startedAgain(local, remote)) return 'merge';
   if (!changedHere) return remote.updatedAt === localAt ? 'none' : 'pull';
   return remote.updatedAt === syncedAt ? 'push' : 'merge';
 }
+
+/** The server's copy never gets an older date, so an older one is another copy. */
+const startedAgain = (local, remote) => !!local.lastSyncedUpdatedAt && remote.updatedAt < local.lastSyncedUpdatedAt;
+
+/**
+ * The copy both sides changed since, for mergeSettings; null when there is none. An older copy
+ * that was put on the server again says nothing about what was deleted since.
+ */
+export const mergeBase = (local, remote) => (startedAgain(local, remote) ? null : local.syncedSettings);
 
 /** The server refuses dates further ahead than this (worker/src/sync.js, CLOCK_SKEW_MS). */
 const CLOCK_SKEW_MS = 10 * 60 * 1000;
@@ -77,6 +89,13 @@ function same(a, b) {
   );
 }
 
+/** Options of a workspace that stand on their own: changed on two devices, both changes stay. */
+const SEPARATE_FIELDS = ['name', 'color', 'roundingMinutes', 'descriptionRequired'];
+
+/** The rest of a workspace, without its presets. */
+const databasePart = (workspace) =>
+  Object.fromEntries(Object.entries(workspace).filter(([key]) => key !== 'presets' && !SEPARATE_FIELDS.includes(key)));
+
 /** True when two payloads hold the same settings, whatever their dates. */
 export const sameSettings = (a, b) => same({ ...a, updatedAt: null }, { ...b, updatedAt: null });
 
@@ -86,39 +105,55 @@ export const sameSettings = (a, b) => same({ ...a, updatedAt: null }, { ...b, up
  * from the newer one. Workspaces and presets are compared one by one, so nobody's are lost;
  * something deleted on one side stays deleted, unless the other side changed it meanwhile.
  * The result has no date of its own yet.
+ *
+ * `sent` is what this device uploaded without getting an answer. Whatever the server still has
+ * exactly like that came from here, so it is no change by another device: something changed or
+ * deleted here since the upload stays so.
  */
-export function mergeSettings(base, local, remote) {
+export function mergeSettings(base, local, remote, sent = null) {
   const localIsNewer = (local.updatedAt || '') > (remote.updatedAt || '');
 
-  const value = (b, l, r) => {
+  const value = (b, l, r, s) => {
     if (l === undefined) return r;
     if (r === undefined || same(l, r)) return l;
+    if (s !== undefined && same(r, s)) return l;
     if (base && same(l, b)) return r;
     if (base && same(r, b)) return l;
     return localIsNewer ? l : r;
   };
 
-  const list = (b, l, r, mergeItem) => {
+  const list = (b, l, r, s, mergeItem) => {
     const byId = (items) => new Map((items || []).map((item) => [item.id, item]));
-    const [inBase, here, there] = [byId(b), byId(l), byId(r)];
-    const order = value(b && [...inBase.keys()], [...here.keys()], [...there.keys()]);
+    const [inBase, here, there, inSent] = [byId(b), byId(l), byId(r), byId(s)];
+    const baseIds = [...inBase.keys()];
+    // An added or deleted item is not another order: only what was in the base tells who moved something.
+    const moved = (side, from) => !same([...from.keys()].filter((id) => side.has(id)), [...side.keys()].filter((id) => from.has(id)));
+    const [movedHere, movedThere] = [moved(here, inBase), moved(there, inBase) && (!s || moved(there, inSent))];
+    const order = b && movedHere !== movedThere
+      ? [...(movedHere ? here : there).keys()]
+      : value(b && baseIds, [...here.keys()], [...there.keys()]);
     return [...new Set([...order, ...here.keys(), ...there.keys()])].flatMap((id) => {
-      if (here.has(id) && there.has(id)) return [mergeItem(inBase.get(id), here.get(id), there.get(id))];
+      if (here.has(id) && there.has(id)) return [mergeItem(inBase.get(id), here.get(id), there.get(id), inSent.get(id))];
       const only = here.get(id) ?? there.get(id);
+      if (!here.has(id) && inSent.has(id) && same(only, inSent.get(id))) return [];
       return inBase.has(id) && same(only, inBase.get(id)) ? [] : [only];
     });
   };
 
-  const workspace = (b, l, r) => ({
-    // The database, its property names and the options belong together, so they come from one side.
-    ...value(b && { ...b, presets: null }, { ...l, presets: null }, { ...r, presets: null }),
-    presets: list(b?.presets, l.presets, r.presets, value),
-  });
+  const workspace = (b, l, r, s) => {
+    // The database, its property names and the extra fields belong together, so they come from one side.
+    const result = { ...value(b && databasePart(b), databasePart(l), databasePart(r), s && databasePart(s)) };
+    for (const key of SEPARATE_FIELDS) {
+      const option = value(b?.[key] ?? null, l[key] ?? null, r[key] ?? null, s && (s[key] ?? null));
+      if (option !== null) result[key] = option;
+    }
+    return { ...result, presets: list(b?.presets, l.presets, r.presets, s?.presets, value) };
+  };
 
   const merged = {};
   for (const key of new Set([...Object.keys(remote), ...Object.keys(local)])) {
-    if (key !== 'updatedAt' && key !== 'workspaces') merged[key] = value(base?.[key], local[key], remote[key]);
+    if (key !== 'updatedAt' && key !== 'workspaces') merged[key] = value(base?.[key], local[key], remote[key], sent?.[key]);
   }
-  merged.workspaces = list(base?.workspaces, local.workspaces, remote.workspaces, workspace);
+  merged.workspaces = list(base?.workspaces, local.workspaces, remote.workspaces, sent?.workspaces, workspace);
   return merged;
 }

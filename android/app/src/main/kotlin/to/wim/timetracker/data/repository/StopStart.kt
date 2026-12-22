@@ -1,5 +1,6 @@
 package to.wim.timetracker.data.repository
 
+import to.wim.timetracker.data.api.EntryState
 import java.time.OffsetDateTime
 
 /**
@@ -22,4 +23,11 @@ object StopStart {
         val sameMinute = Math.floorDiv(fromNotion, MINUTE_MS) == Math.floorDiv(localStartMs, MINUTE_MS)
         return if (sameMinute) localStartMs else fromNotion
     }
+
+    /**
+     * Whether the entry was already stopped on another device or in Notion: it has an end time and
+     * no longer the [running] status. Stopping it again would replace that end time with now.
+     */
+    fun alreadyStopped(entry: EntryState?, running: String): Boolean =
+        entry?.end != null && entry.status != running
 }

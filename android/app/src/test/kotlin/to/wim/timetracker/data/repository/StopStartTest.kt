@@ -1,7 +1,10 @@
 package to.wim.timetracker.data.repository
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import to.wim.timetracker.data.api.EntryState
 import java.time.OffsetDateTime
 
 class StopStartTest {
@@ -34,5 +37,18 @@ class StopStartTest {
         assertEquals(local, StopStart.resolve(local, "not a date"))
         // A date without a time can't be a timer's start.
         assertEquals(local, StopStart.resolve(local, "2026-12-04"))
+    }
+
+    @Test
+    fun `an entry with an end time that no longer runs was stopped elsewhere`() {
+        val end = "2026-12-04T10:00:00.000+01:00"
+        assertTrue(StopStart.alreadyStopped(EntryState(null, end, "Done"), "Running"))
+        // No status to go by: the end time tells.
+        assertTrue(StopStart.alreadyStopped(EntryState(null, end, null), "Running"))
+        // An end time on an entry that still runs (set by hand) doesn't stop it.
+        assertFalse(StopStart.alreadyStopped(EntryState(null, end, "Running"), "Running"))
+        assertFalse(StopStart.alreadyStopped(EntryState(null, null, "Done"), "Running"))
+        // It couldn't be read: the stop goes on, and says what is wrong.
+        assertFalse(StopStart.alreadyStopped(null, "Running"))
     }
 }

@@ -604,7 +604,7 @@ private fun RunningView(
                 is24Hour = !is12h,
                 onConfirm = { hour, minute ->
                     pickerOpen = null
-                    onTimePicked(hour, minute)?.let { iso ->
+                    ClockTimes.nearest(timer.rawStart, hour, minute)?.let(ClockTimes::iso)?.let { iso ->
                         // Refused (a time in the future): keep showing the start the entry still has.
                         if (onUpdateStartTime(iso)) startTimeInput = formatHHMM(iso, is12h)
                     }

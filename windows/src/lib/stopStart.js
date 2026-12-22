@@ -20,3 +20,17 @@ export function startForStop(localStart, notionStart) {
     Math.floor(fromNotion.getTime() / MINUTE_MS) === Math.floor(localStart.getTime() / MINUTE_MS);
   return sameMinute ? localStart : fromNotion;
 }
+
+/**
+ * Whether the entry was already stopped on another device or in Notion: it has an end time and no
+ * longer the running status. Stopping it again would replace that end time with now.
+ *
+ * @param {object|null|undefined} props - the entry's properties as Notion has them now
+ * @param {object|null|undefined} propertyMap - which property is which
+ */
+export function alreadyStopped(props, propertyMap) {
+  if (!props?.[propertyMap?.timeEntryDateProp]?.date?.end) return false;
+  const status = props[propertyMap.timeEntryStatusProp];
+  const name = status?.status?.name ?? status?.select?.name ?? null;
+  return !name || name !== propertyMap.timeEntryStatusRunning;
+}

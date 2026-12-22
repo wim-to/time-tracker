@@ -160,3 +160,35 @@ Focus: settings sync, account separation, lost or damaged data, and the fixes of
 Still open: TT-15, TT-16 and TT-17 (Low). By design: versions up to 1.12 don't say what a push is based on, so one can still overwrite a change made at the same moment on another device; and after "Delete synced settings" another device that still syncs uploads its copy again.
 
 Not checked: two real devices syncing, a real Notion account, push delivery on a phone, and the installed Windows app.
+
+
+# Fourth round (2026-12-22)
+
+Focus: the same as the third, on the merged code including its fixes. Three reviewers who had not seen the earlier findings read sync, accounts and the timer. Windows settings sync was also run with three simulated devices and the worker's own code, with random changes, wrong clocks and lost answers (300 series, no difference left at the end).
+
+| Id | Title | Area | Severity | Status |
+| --- | --- | --- | --- | --- |
+| R4-1 | When the answer to an upload got lost, something deleted afterwards came back or a newer change was undone | both | High | FIXED |
+| R4-2 | Theme, language and formats of one account were synced into the other after an account switch | Windows (rare on Android) | High | FIXED |
+| R4-3 | After "Delete synced settings", an old copy from a device that had been away replaced everything on the others | both | Medium | FIXED |
+| R4-4 | A workspace renamed on one device and recoloured on another lost one of the two | both | Medium | FIXED |
+| R4-5 | A new order of workspaces or presets was undone by an item added elsewhere | both | Low | FIXED |
+| R4-6 | A preset, a recent entry or "Stop and start new" still under way at an account switch could start in the new account | Windows | High | FIXED |
+| R4-7 | Signing in as a colleague in the same Notion workspace, on a phone that never learned who was signed in, could give them the first person's settings | Android | High | FIXED |
+| R4-8 | A Retry message from the previous account could act on its entry after a switch | Windows | Medium | FIXED |
+| R4-9 | A switch during the start of the app could bring back the previous account's timer | both | Medium | FIXED |
+| R4-10 | Some late answers were still accepted after a switch | Windows | Medium | FIXED |
+| R4-11 | Signing in to another account deleted changes that were not synced yet | Android | Medium | FIXED |
+| R4-12 | A new start time followed at once by Stop: the start's write could remove the end time | both | High | FIXED |
+| R4-13 | A new start time that couldn't be saved was lost at Stop | both | High | FIXED |
+| R4-14 | Stop replaced the end time of an entry already stopped on another device | both | High | FIXED |
+| R4-15 | "Stop and start new" with another timer running showed that one, and the new timer got its fields or didn't start | both | High | FIXED |
+| R4-16 | Text typed just before leaving the timer screen was lost | Windows | Medium | FIXED |
+| R4-17 | Text typed while a timer was starting was lost | both | Medium | FIXED |
+| R4-18 | A start time changed around midnight went to the wrong day | both | Low | FIXED |
+
+Shared rules have the same tests in both apps. The order of actions on the Android timer screen (R4-9, R4-12, R4-15, R4-17) was checked by reading; those paths have no automatic test there.
+
+Still open: TT-15, TT-16 and TT-17 (Low). By design: versions up to 1.12 can still overwrite a change made at the same moment on another device; after "Delete synced settings" another device that still syncs uploads its copy again; when the same field was changed on two devices, the one with the later clock wins, also when that clock is wrong.
+
+Not checked: two real devices syncing, a real Notion account, push delivery on a phone, and the installed Windows app.

@@ -50,9 +50,14 @@ class SyncDecisionTest {
     }
 
     @Test
-    fun `a server copy with an older date than the one this phone is in step with is taken`() {
-        // The copy was deleted and another device stored its own since.
-        assertEquals(SyncDecision.Pull, SyncDecision.of(t2, t2, hasSettings = true, remoteUpdatedAt = t1))
+    fun `a server copy with an older date than the one this phone is in step with is merged`() {
+        // The copy was deleted and another device stored its own, perhaps old, one since. Taking
+        // that one over used to remove everything it didn't have from this phone.
+        assertEquals(SyncDecision.Merge, SyncDecision.of(t2, t2, hasSettings = true, remoteUpdatedAt = t1))
+        assertEquals(SyncDecision.Merge, SyncDecision.of(t3, t2, hasSettings = true, remoteUpdatedAt = t1))
+        assertTrue(SyncDecision.startedAgain(t2, t1))
+        assertFalse(SyncDecision.startedAgain(t1, t1))
+        assertFalse(SyncDecision.startedAgain(null, t1))
     }
 
     @Test
