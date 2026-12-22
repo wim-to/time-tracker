@@ -135,7 +135,13 @@ const store = openSettings({
 // the renderer is told whether it is signed in and to which workspace, never the token.
 const notionTokens = createTokenStore(store, safeStorage);
 // Whose the workspaces, running timer and sync times in the settings file are (accountData.cjs).
-const accountData = createAccountData(store);
+const accountData = createAccountData(store, {
+  beforeSwitch: () => {
+    const previous = notionTokens.get();
+    notionTokens.set(null);
+    return () => notionTokens.set(previous);
+  },
+});
 // True from a sign-in to another Notion account until the UI has been told.
 let accountSwitched = false;
 const notionSession = createNotionSession({
@@ -162,8 +168,8 @@ const notionSession = createNotionSession({
   // Signed in, signed out, or Notion no longer accepts the sign-in: the UI follows.
   // accountChanged: the settings were replaced by another account's, the UI has to reload them.
   onChange: (reason) => {
-    const accountChanged = reason === 'signedIn' && accountSwitched;
-    if (reason === 'signedIn') accountSwitched = false;
+    const accountChanged = accountSwitched;
+    accountSwitched = false;
     mainWindow?.webContents.send('auth:changed', { account: notionSession.account(), reason, accountChanged });
   },
 });

@@ -322,3 +322,16 @@ test('the sign-in is only saved after beforeSignIn, and not at all when that fai
   assert.equal(tokens.get().accessToken, 'b-token');
   assert.deepEqual(changes, ['signedIn']);
 });
+
+test('the new sign-in cannot be saved and the previous one is already gone: the UI hears that nobody is signed in', async () => {
+  const tokens = memoryTokens({ accessToken: 'a-token', refreshToken: 'a-refresh', workspaceName: 'Work' });
+  const save = tokens.set;
+  tokens.set = (value) => { if (value) throw new Error('disk full'); save(value); };
+  const changes = [];
+  const { session } = sessionSigningInAs(tokens, { access_token: 'b-token', refresh_token: 'b-refresh', workspace_name: 'Home' }, {
+    options: { onChange: (reason) => changes.push(reason), beforeSignIn: async () => tokens.set(null) },
+  });
+  await assert.rejects(session.signIn(), /disk full/);
+  assert.equal(session.account(), null);
+  assert.deepEqual(changes, ['signedOut']);
+});

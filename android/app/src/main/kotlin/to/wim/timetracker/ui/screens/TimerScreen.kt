@@ -104,6 +104,7 @@ fun TimerScreen(
     onUpdateTimerDetails: (String?, Map<String, String>) -> Unit,
     onEditExtraField: (String, String) -> Unit,
     onDescriptionDraft: (String, String) -> Unit,
+    onPickedEnd: (String, Long?) -> Unit,
     onConfirmDelete: (String, String, Boolean) -> Unit,
     onCancelDelete: () -> Unit,
     onDeleteEntry: () -> Unit,
@@ -242,6 +243,7 @@ fun TimerScreen(
                 onUpdateTimerDetails = onUpdateTimerDetails,
                 onEditExtraField = onEditExtraField,
                 onDescriptionDraft = onDescriptionDraft,
+                onPickedEnd = onPickedEnd,
                 onConfirmDelete = onConfirmDelete,
                 onOpenUrl = onOpenUrl,
                 onApplyPreset = onApplyPreset,
@@ -511,6 +513,7 @@ private fun RunningView(
     onUpdateTimerDetails: (String?, Map<String, String>) -> Unit,
     onEditExtraField: (String, String) -> Unit,
     onDescriptionDraft: (String, String) -> Unit,
+    onPickedEnd: (String, Long?) -> Unit,
     onConfirmDelete: (String, String, Boolean) -> Unit,
     onOpenUrl: (String) -> Unit,
     onApplyPreset: (String, Preset) -> Unit = { _, _ -> },
@@ -531,8 +534,10 @@ private fun RunningView(
     var titleFocused by remember { mutableStateOf(false) }
     // A save (or a refresh from Notion) updates timer.description. While the user is typing,
     // that must not replace what they typed since; once they leave the field it may.
+    var titleBefore by remember(timer.notionPageId) { mutableStateOf(timer.description) }
     LaunchedEffect(timer.description) {
-        if (!titleFocused) titleDraft = timer.description
+        titleDraft = DescriptionAutoSave.draftAfterChange(titleDraft, titleBefore, timer.description, titleFocused)
+        titleBefore = timer.description
     }
     // "Stop and start new" doesn't pass through this view; it takes the draft from the view model.
     LaunchedEffect(timer.notionPageId, titleDraft) { onDescriptionDraft(timer.notionPageId, titleDraft) }
@@ -628,10 +633,9 @@ private fun RunningView(
         }
     }
 
+    val manualEnd = endTimeInput.takeIf { it.isNotBlank() }?.let { parseHHMMToMillis(it, timer.roundedStart) }
+    LaunchedEffect(timer.notionPageId, manualEnd) { onPickedEnd(timer.notionPageId, manualEnd) }
     val handleStopClick = {
-        val manualEnd = endTimeInput.takeIf { it.isNotBlank() }?.let {
-            runCatching { parseHHMMToMillis(it, timer.roundedStart) }.getOrNull()
-        }
         val startMs = runCatching { OffsetDateTime.parse(timer.roundedStart).toInstant().toEpochMilli() }.getOrDefault(0L)
         if (manualEnd != null && startMs > 0 && manualEnd < startMs) {
             pendingEndTimeMs = manualEnd

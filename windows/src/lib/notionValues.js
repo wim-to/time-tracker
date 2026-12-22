@@ -1,4 +1,4 @@
-import { toNotionDateTime } from './format.js';
+import { parseNotionDate, toNotionDateTime } from './format.js';
 
 /**
  * Property types the Notion API can write and the app supports as extra
@@ -140,7 +140,7 @@ export function buildPropertyValue(type, value) {
 
 /** "2026-06-11T09:30:00.000+02:00" -> "2026-06-11T09:30" (local), for <input type="datetime-local">. */
 function isoToDateTimeLocal(iso) {
-  const d = new Date(iso);
+  const d = parseNotionDate(iso);
   if (Number.isNaN(d.getTime())) return '';
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;

@@ -79,6 +79,10 @@ class SyncDecisionTest {
     @Test
     fun `a new install with nothing to share never pushes`() {
         assertEquals(SyncDecision.None, SyncDecision.of(null, null, hasSettings = false, remoteUpdatedAt = null))
+        // Also when its theme was changed: the copy on the server may just have been deleted.
+        assertEquals(SyncDecision.None, SyncDecision.of(t1, null, hasSettings = false, remoteUpdatedAt = null))
+        // A phone that was in step and removed its last workspace does share that.
+        assertEquals(SyncDecision.Push, SyncDecision.of(t2, t1, hasSettings = false, remoteUpdatedAt = null))
     }
 
     @Test

@@ -21,6 +21,14 @@ export function toNotionDateTime(date) {
 }
 
 /**
+ * A date as Notion has it. One without a time ("2026-12-22") is that day here: read as is, it would
+ * be midnight in Greenwich, which is another hour or even the day before.
+ */
+export function parseNotionDate(iso) {
+  return new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00` : iso);
+}
+
+/**
  * The same clock time `days` calendar days later (or earlier, when negative). Adding 24 hours
  * instead lands an hour off on the days the clocks change.
  */

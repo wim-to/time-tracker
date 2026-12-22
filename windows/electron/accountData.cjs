@@ -60,7 +60,12 @@ function accountKeyFrom(me, fallbackWorkspaceId = null) {
   return `${workspaceId}:${userId}`;
 }
 
-function createAccountData(store) {
+/**
+ * `beforeSwitch` ends the previous account's sign-in, just before its settings are replaced. The
+ * sign-in and the settings are saved separately; when the app or the PC stops in between, nobody
+ * is signed in, instead of one account with the other's settings. It returns how to undo that.
+ */
+function createAccountData(store, { beforeSwitch = () => () => {} } = {}) {
   // Goes up when another account's settings are put in place. The UI hears about that a moment
   // later; until then what it sends is still the previous account's (isCurrent).
   let version = 1;
@@ -108,21 +113,36 @@ function createAccountData(store) {
       // Nothing worth keeping; don't leave an older copy behind either.
       delete saved[previous];
     }
-    const mine = saved[key] && typeof saved[key] === 'object' ? saved[key] : {};
+    const mine = saved[key] && typeof saved[key] === 'object' ? { ...saved[key] } : {};
     delete saved[key];
     // Set aside by a version that left them out: as they were last synced.
-    const preferences = mine.preferences ?? mine.syncedSettings ?? {};
+    const known = mine.preferences ?? mine.syncedSettings;
+    // Versions up to 1.12 kept neither. The other account's must not be sent to this one's devices:
+    // the defaults, and a date from just before the last sync, so the next one takes the server's.
+    const preferences = known ?? (Array.isArray(mine.workspaces) ? PREFERENCES : {});
+    const inStep = !!mine.settingsUpdatedAt && mine.settingsUpdatedAt === mine.lastSyncedUpdatedAt;
+    if (!known && inStep) {
+      const before = new Date(Date.parse(mine.lastSyncedUpdatedAt) - 1).toISOString();
+      Object.assign(mine, { settingsUpdatedAt: before, lastSyncedUpdatedAt: before });
+    }
 
     // In one write: when the app or the PC stops halfway, the file has either account's settings
     // with the right owner, never one account's settings gone or under the other's name.
-    store.set({
+    const undo = beforeSwitch();
+    const switched = {
       ...Object.fromEntries(KEPT_FIELDS.map((field) => [field, mine[field] ?? EMPTY[field]])),
       ...Object.fromEntries(PREFERENCE_FIELDS.filter((field) => preferences[field] != null).map((field) => [field, preferences[field]])),
       // The running timer is a page in the other account's Notion.
       activeTimer: null,
       [SAVED_FIELD]: saved,
       [OWNER_FIELD]: key,
-    });
+    };
+    try {
+      store.set(switched);
+    } catch (error) {
+      undo();
+      throw error;
+    }
     if (Object.keys(saved).length === 0) store.delete(SAVED_FIELD);
     version += 1;
     return 'switched';

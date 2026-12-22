@@ -111,6 +111,7 @@ class NotionSessionTest {
         /** Whether a sign-in was already stored when the data was switched. */
         var signedInWhenSwitched: Boolean? = null
         var store: MemoryStore? = null
+        var storageFull = false
 
         override suspend fun owner() = owner
 
@@ -121,6 +122,7 @@ class NotionSessionTest {
         override suspend fun switchTo(key: AccountKey) {
             switched += 1
             signedInWhenSwitched = store?.session != null
+            if (storageFull) throw java.io.IOException("No space left")
             owner = key
         }
     }
@@ -146,6 +148,25 @@ class NotionSessionTest {
         assertEquals(false, data.signedInWhenSwitched)
         assertEquals(AccountKey("w1", "bob"), data.owner)
         assertEquals(SessionEvent.SignedIn("Team", accountChanged = true), events.await())
+    }
+
+    @Test
+    fun `the previous sign-in is gone before its data is replaced, and the screens hear it when that fails`() = runBlocking {
+        val store = MemoryStore(signedIn)
+        val data = FakeAccountData(AccountKey("w1", "alice")).also { it.store = store }
+        val api = FakeApi(onExchange = { _, _, _ -> AuthResult.Success(TokenResult("ntn-bob", "nrt", "Team", "w1")) })
+        signIn(NotionSession(store, api, data) { "bob" })
+        assertEquals(false, data.signedInWhenSwitched)
+        assertEquals("ntn-bob", store.session?.accessToken)
+
+        val fullStore = MemoryStore(signedIn)
+        val full = FakeAccountData(AccountKey("w1", "alice")).also { it.store = fullStore; it.storageFull = true }
+        val session = NotionSession(fullStore, api, full) { "bob" }
+        val events = async(start = CoroutineStart.UNDISPATCHED) { session.events.first() }
+        signIn(session)
+        assertEquals(SessionEvent.SignInFailed("No space left"), events.await())
+        assertNull(session.account.value)
+        assertEquals(AccountKey("w1", "alice"), full.owner)
     }
 
     @Test

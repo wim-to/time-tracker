@@ -60,8 +60,12 @@ object AccountSwitch {
      * another account is set aside, so it is never shown to, or synced into, the new one. The same
      * account signing in again (after signing out, an expired sign-in, or on a new phone with
      * restored settings) keeps everything. Returns true when the account changed.
+     *
+     * [beforeSwitch] ends the previous sign-in just before its data is replaced. The two are stored
+     * separately; when Android ends the app in between, nobody is signed in, instead of one account
+     * with the other's data.
      */
-    suspend fun onSignIn(data: AccountData, signedIn: AccountKey?): Boolean {
+    suspend fun onSignIn(data: AccountData, signedIn: AccountKey?, beforeSwitch: () -> Unit = {}): Boolean {
         signedIn ?: return false
         val owner = data.owner()
         return when {
@@ -75,6 +79,7 @@ object AccountSwitch {
                 false
             }
             else -> {
+                beforeSwitch()
                 data.switchTo(signedIn)
                 true
             }

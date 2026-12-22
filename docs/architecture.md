@@ -82,9 +82,19 @@ The two codebases share no code. They agree on Notion page shapes and the sync p
 
 1. The required description and extra fields are checked. While one is empty the entry keeps running and a message says what to fill in. Every way of stopping asks the same rule: `stopBlockedReason` in `windows/src/store/useStore.js` (Stop, the tray, "Stop and start new") and `data/repository/StopRequirements.kt` (Stop, "Stop and start new", the notification). On Android the notification's **Stop** then opens the app on the running timer instead of stopping: `TimerForegroundService` reads the stored timer and workspace, and gives the button an activity intent while something is missing (a service started from a notification button may not open a screen on Android 12 and later). The app reads the entry from Notion again (the stored copy of a timer started on Windows has no extra fields), shows the message, or stops when nothing is missing after all.
 2. Pending edits are flushed.
-3. The entry's start is read again from Notion (`GET /pages/{id}`). A start in another minute than the one held locally was changed on another device or in Notion, and is the one the stop uses; when the read fails the local start is used. The rule is shared: `src/lib/stopStart.js` and `data/repository/StopStart.kt`.
+3. The entry is read again from Notion (`GET /pages/{id}`). A start in another minute than the one held locally was changed on another device or in Notion, and is the one the stop uses. When the read fails nothing is written and the stop counts as failed: the entry may have an end time from another device. The rule is shared: `src/lib/stopStart.js` and `data/repository/StopStart.kt`.
 4. `PATCH /pages/{id}` sets the date `{start, end}` and the *done* status.
 5. If the call fails, the timer is kept locally and the error is shown, so a timer is never lost offline. On Android the notification switches to a failed state and **Stop** can be retried.
+
+**One writer.** Everything that writes an entry's start or end goes through one place per app: `writeStart` and `writeStop` in `useStore.js`, one after another in `inEntryOrder`, and `EntryWriter` (`data/repository`) on Android, shared by the timer screen, the list and the notification. The rules:
+
+- A write is for the entry it was asked for at the click, never for "the timer on screen", which can be another one by the time the write's turn comes.
+- One write at a time, in the order of the clicks. A write that has started is finished, also when the screen is gone.
+- The entry is read first. Stopped elsewhere: left alone. Can't be read: nothing is written.
+- A picked start that Notion doesn't have yet is kept per entry, so it survives a look at another timer.
+- A timer leaves the screen in one way (`showIdle`, `clearStopped`): the whole form is emptied, so nothing of it ends up in the next entry.
+
+New code that stops, moves or clears a timer uses these and does not write the date itself.
 
 ### 60-second refresh loop (both apps)
 
@@ -138,7 +148,9 @@ Requests: [api.md](api.md#5-sign-in-server).
   (`GET /v1/users/me`); if it is another account, the previous account's workspaces and sync
   times are set aside in the settings file (`otherAccountsData`, by account), the running timer
   is forgotten on this PC (Notion still has it), and the new account gets what was set aside
-  for it earlier, or starts empty, all in one write of the file. Dialogs that were open for the
+  for it earlier, or starts empty, all in one write of the file. The previous sign-in is removed
+  just before that, and the new one saved just after: if the app is ended in between, nobody is
+  signed in, never one account next to the other's settings (Android does the same). Dialogs that were open for the
   previous account close. Its first sync then takes its own settings from the server
   and uploads nothing of the previous account. The store drops everything it held of the
   previous account at once (`switchedAccount` in `useStore.js`) and ignores answers to requests
@@ -258,7 +270,7 @@ repeated after a server error: Notion may already have made it.
 - **Single store / MVVM.** Zustand on Windows and ViewModel + `StateFlow` on Android hold all logic; views are declarative.
 - **Repository + cache (Android).** `NotionRepository` hides the token and caches slow-changing metadata.
 - **Optimistic local state with Notion reconciliation.** UI updates immediately; the refresh loop corrects it from Notion.
-- **A stop never replaces an end time.** Before a stop or a new start time is written, both apps read the entry again. If it has an end time and no longer the running status, it was stopped elsewhere and is left as it is. A start time Notion doesn't have yet (`startUnsaved`) is the one a stop writes. Starts and stops of the running entry are written in turn.
+- **A stop never replaces an end time.** Before a stop or a new start time is written, both apps read the entry again. If it has an end time and no longer the running status, it was stopped elsewhere and is left as it is. If it can't be read, nothing is written and the user can try again. A start time Notion doesn't have yet is the one a stop writes. Starts and stops are written in turn ("One writer" above).
 - **Schema migrations on read.** Older stored shapes (property maps, active timer, untitled presets) are migrated when loaded instead of with versioned migrations.
 
 ## Data storage

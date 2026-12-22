@@ -11,9 +11,10 @@ import to.wim.timetracker.data.api.objOrNull
 import to.wim.timetracker.data.models.*
 import to.wim.timetracker.ShortcutHelper
 import to.wim.timetracker.data.models.Preset
+import to.wim.timetracker.data.repository.EntryResult
+import to.wim.timetracker.data.repository.EntryToWrite
 import to.wim.timetracker.data.repository.SessionEvent
 import to.wim.timetracker.data.repository.StopRequirements
-import to.wim.timetracker.data.repository.StopStart
 import to.wim.timetracker.service.TimerForegroundService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -27,8 +28,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.ZoneId
@@ -100,6 +99,8 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         val deleteConfirmInfo: DeleteConfirmInfo? = null,
         val deletedPageDialogVisible: Boolean = false,
         val deletedPageDialogTitle: String? = null,
+        /** The entry that dialog is about. */
+        val deletedPageId: String? = null,
         val infoToast: String? = null,
         val showAlreadyRunningWarning: Boolean = false,
         val locale: String = "system",
@@ -139,6 +140,9 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
     /** The running entry's page and its description as it stands in the input. */
     private var descriptionDraft: Pair<String, String>? = null
 
+    /** The running entry's page and the end time picked for it but not used yet. */
+    private var pickedEnd: Pair<String, Long>? = null
+
     private val settingsRepo get() = (app as TimeTrackerApp).settingsRepository
     private val notionRepo get() = (app as TimeTrackerApp).notionRepository
     private val syncer get() = (app as TimeTrackerApp).settingsSyncer
@@ -154,10 +158,10 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun newAccountScope() =
         CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
 
-    /** One write to the running entry at a time; Stop waits for the ones before it. */
-    private val entryWrites = Mutex()
+    /** Every write to an entry goes through it, in turn; the notification's Stop uses the same one. */
+    private val entryWriter = (app as TimeTrackerApp).entryWriter
 
-    /** Goes up around every such write: what was read from Notion meanwhile may be from before it. */
+    /** Goes up around every write of the running entry: what was read from Notion meanwhile may be from before it. */
     private var entryWriteCount = 0
 
     /**
@@ -611,12 +615,14 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun dismissDeletedPage() {
         val state = _uiState.value
-        if (state.running) {
+        // Another timer may be on screen by now; that one goes on.
+        state.deletedPageId?.takeIf { it == state.activeTimer?.notionPageId }?.let { pageId ->
             stopService()
-            accountScope.launch { settingsRepo.clearActiveTimer() }
+            entryWriter.forget(pageId)
+            accountScope.launch { settingsRepo.clearActiveTimer(pageId) }
             showIdle()
         }
-        _uiState.update { it.copy(deletedPageDialogVisible = false, deletedPageDialogTitle = null) }
+        _uiState.update { it.copy(deletedPageDialogVisible = false, deletedPageDialogTitle = null, deletedPageId = null) }
         loadRunningTimers()
         loadRecentEntries()
     }
@@ -657,11 +663,14 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         if (startedAgoMs in 0..RECENTLY_STOPPED_TTL_MS) return
         if (running.none { it.pageId == timer.notionPageId } && !wasJustStarted(timer.notionPageId)) {
             // Switched to another timer while Notion was asked: this answer isn't about that one.
-            if (_uiState.value.activeTimer?.notionPageId != timer.notionPageId) return
+            // One being stopped here is cleared by that stop.
+            if (_uiState.value.activeTimer?.notionPageId != timer.notionPageId || _uiState.value.isStopping) return
+            // Its start became a date without a time in Notion: not in the list, but still running.
+            val entry = notionCall { notionRepo.fetchEntryState(timer.notionPageId, pm) }.getOrNull()
+            if (entry?.status == pm.timeEntryStatusRunning && entry.start?.contains('T') == false) return
+            if (_uiState.value.activeTimer?.notionPageId != timer.notionPageId || _uiState.value.isStopping) return
             stopService()
-            settingsRepo.clearActiveTimer()
-            showIdle()
-            _uiState.update { it.copy(infoToast = "timer_stopped_elsewhere") }
+            finishStoppedElsewhere(timer.notionPageId)
 
             // Same replication-lag guard as the list refresh: never promote an
             // entry this device has just stopped.
@@ -692,6 +701,13 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         descriptionDraft = pageId to text
     }
 
+    /** The end time in the running view's End time field (null: none), so "Stop and start new" uses it too. */
+    fun notePickedEnd(pageId: String, endMs: Long?) {
+        pickedEnd = endMs?.let { pageId to it }
+    }
+
+    private fun pickedEndOf(pageId: String): Long? = pickedEnd?.takeIf { it.first == pageId }?.second
+
     /** Drops edits of [pageId] that are saved or refused, except those changed again since. */
     private fun forgetExtraEdits(pageId: String, done: Map<String, String>) =
         _uiState.update { it.copy(unsavedExtras = it.unsavedExtras?.without(pageId, done)) }
@@ -702,8 +718,14 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Another entry is about to be shown: what was typed for the current one goes to Notion now. */
     private fun saveEditsBeforeSwitchTo(nextPageId: String) {
+        val shown = _uiState.value.activeTimer?.notionPageId ?: return
+        if (shown != nextPageId) saveEditsOf(shown)
+    }
+
+    /** What was typed for the entry on screen, if that is [pageId], goes to Notion now, also when it is cleared next. */
+    private fun saveEditsOf(pageId: String) {
         val state = _uiState.value
-        val timer = state.activeTimer?.takeIf { it.notionPageId != nextPageId } ?: return
+        val timer = state.activeTimer?.takeIf { it.notionPageId == pageId } ?: return
         updateTimerDetails(shownDescription(state, timer), state.unsavedExtrasOf(timer.notionPageId))
     }
 
@@ -722,7 +744,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
                 // Only for the entry on screen: closing the dialog clears the running timer.
                 SaveResult.Deleted -> if (_uiState.value.activeTimer?.notionPageId == timer.notionPageId) {
-                    showDeletedPage(description ?: timer.description)
+                    showDeletedPage(timer.notionPageId, description ?: timer.description)
                 }
                 is SaveResult.Refused -> _uiState.update { it.copy(error = result.message) }
                 is SaveResult.Failed -> _uiState.update { it.copy(error = result.message) }
@@ -730,8 +752,8 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun showDeletedPage(title: String?) =
-        _uiState.update { it.copy(deletedPageDialogVisible = true, deletedPageDialogTitle = title?.ifBlank { null }) }
+    private fun showDeletedPage(pageId: String, title: String?) =
+        _uiState.update { it.copy(deletedPageDialogVisible = true, deletedPageDialogTitle = title?.ifBlank { null }, deletedPageId = pageId) }
 
     private sealed interface SaveResult {
         data class Saved(val wrote: Boolean) : SaveResult
@@ -753,19 +775,19 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         extraEdits: Map<String, String>,
         asked: UiState = _uiState.value,
     ): SaveResult =
-        entryWrites.withLock {
+        entryWriter.inTurn {
             val state = _uiState.value.takeIf { it.activeTimer?.notionPageId == pageId } ?: asked
-            val timer = state.activeTimer?.takeIf { it.notionPageId == pageId } ?: return@withLock SaveResult.Saved(false)
+            val timer = state.activeTimer?.takeIf { it.notionPageId == pageId } ?: return@inTurn SaveResult.Saved(false)
             val newDescription = (description ?: timer.description).trim()
             val startMs = runCatching { parseIso(timer.rawStart) }.getOrDefault(System.currentTimeMillis())
             val properties = TimerDetails.changes(
-                timer, state.extraFieldDefs, newDescription, extraEdits, emptyTitle = fallbackDescription(startMs, state.dateFormat),
+                timer, asked.extraFieldDefs, newDescription, extraEdits, emptyTitle = fallbackDescription(startMs, state.dateFormat),
             )
             val outcome = if (properties.isEmpty()) null else TimerDetails.writeAccepted(properties) { writeEntry(pageId, it) }
             val error = outcome?.error
             val refused = outcome?.refused.orEmpty()
             if (error != null && refused.isEmpty()) {
-                return@withLock if (isPageDeletedError(error.message)) SaveResult.Deleted
+                return@inTurn if (isPageDeletedError(error.message)) SaveResult.Deleted
                 else SaveResult.Failed(uiError(UiError.UPDATE_FAILED, error))
             }
             // A field Notion refuses for good goes back to its old value: kept, it would block every Stop.
@@ -782,7 +804,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
             }
             forgetExtraEdits(pageId, extraEdits)
             storeActiveTimer(pageId)
-            if (error == null) return@withLock SaveResult.Saved(properties.isNotEmpty())
+            if (error == null) return@inTurn SaveResult.Saved(properties.isNotEmpty())
             accountScope.launch { reloadExtraFieldsAfterRefusal(pageId) }
             SaveResult.Refused(uiError(UiError.UPDATE_FAILED, error))
         }
@@ -797,10 +819,14 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         refreshActiveTimerFieldsIfRunning()
     }
 
-    private suspend fun writeEntry(pageId: String, properties: Map<String, Any?>): Result<Unit> {
+    private suspend fun writeEntry(pageId: String, properties: Map<String, Any?>): Result<Unit> =
+        writingEntry { notionCall { notionRepo.updatePageProperties(pageId, properties) } }
+
+    /** Counts a write, so a refresh that read the entry before or during it isn't used. */
+    private suspend fun <T> writingEntry(write: suspend () -> T): T {
         entryWriteCount++
         try {
-            return notionCall { notionRepo.updatePageProperties(pageId, properties) }
+            return write()
         } finally {
             entryWriteCount++
         }
@@ -928,7 +954,12 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                 loadRecentEntries()
                 syncServiceNotifications()
             }.onFailure { err ->
-                _uiState.update { it.copy(isStarting = false, error = uiError(UiError.START_FAILED, err)) }
+                _uiState.update { it.copy(
+                    isStarting = false,
+                    // The project of a "play" isn't shown in the form, so it must not end up in the next entry.
+                    selectedProjectId = null,
+                    error = uiError(UiError.START_FAILED, err),
+                ) }
                 // Notion may have made the entry all the same (the answer got lost): show it then.
                 loadRunningTimers()
             }
@@ -941,74 +972,58 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         data class Failed(val message: String) : StopResult()
     }
 
+    /** This timer as [EntryWriter] needs it, with its own workspace's rounding. */
+    private fun ActiveTimer.toWrite() = EntryToWrite(
+        pageId = notionPageId,
+        propertyMap = propertyMap,
+        start = rawStart,
+        startUnsaved = startUnsaved,
+        roundingMinutes = roundingOf(workspaceId),
+    )
+
+    private fun roundingOf(workspaceId: String): Int =
+        _uiState.value.workspaces.firstOrNull { it.id == workspaceId }?.roundingMinutes ?: 15
+
     /**
-     * Stops the currently active timer's Notion page and clears the local
-     * "active" slot (tickJob cancelled, uiState reset to not-running). Does
-     * not touch `runningTimers` or the foreground service; callers decide
-     * what happens next (promote another running timer, leave idle, or
+     * Stops the entry of [timer], the timer on screen when Stop was tapped ([tappedAtMs]), and
+     * clears it from the screen and the phone. Does not touch `runningTimers` or the foreground
+     * service; callers decide what happens next (promote another running timer, leave idle, or
      * immediately start a new one).
      */
-    private suspend fun stopActivePage(manualEndMs: Long? = null): StopResult = entryWrites.withLock {
-        // In turn with the other writes: one that changes the start leaves the end empty, and
-        // would take the end time away again when it came after the stop.
-        val timer = _uiState.value.activeTimer ?: return StopResult.Success
-        val workspace = _uiState.value.workspaces.firstOrNull { it.id == timer.workspaceId }
-        val rounding = workspace?.roundingMinutes ?: 15
-
-        // The start may have been changed on another device or in Notion since this device
-        // last saw it: read it again, so the stop doesn't put the old one back. When it can't
-        // be read, the start held here is used and the stop itself reports what is wrong.
-        // One changed here that Notion never got is the right one.
-        val entry = if (timer.propertyMap.timeEntryDateProp.isBlank()) null else {
-            notionCall { notionRepo.fetchEntryState(timer.notionPageId, timer.propertyMap) }.getOrNull()
-        }
-        val notionStart = entry?.start.takeUnless { timer.startUnsaved }
-        if (StopStart.alreadyStopped(entry, timer.propertyMap.timeEntryStatusRunning)) {
-            finishStoppedElsewhere(timer.notionPageId)
-            return StopResult.Success
-        }
-
-        val outcome = notionCall {
-            val rawStartMs = StopStart.resolve(parseIso(timer.rawStart), notionStart)
-            val startMs = if (rounding == 0) rawStartMs else roundToNearest(rawStartMs, rounding)
-            val nowMs = manualEndMs ?: System.currentTimeMillis()
-            // The start was moved elsewhere to after the end time picked here.
-            if (manualEndMs != null && manualEndMs < rawStartMs) return StopResult.Failed(UiError.END_BEFORE_START)
-            val endMs = if (rounding == 0) nowMs else {
-                val minEnd = startMs + rounding * 60_000L
-                val rounded = roundToNearest(nowMs, rounding)
-                if (rounded < minEnd) minEnd else rounded
+    private suspend fun stopEntry(timer: ActiveTimer, tappedAtMs: Long, manualEndMs: Long? = null): StopResult {
+        val pageId = timer.notionPageId
+        return when (val result = entryWriter.stop(timer.toWrite(), tappedAtMs, manualEndMs)) {
+            EntryResult.Done, EntryResult.Outdated -> {
+                clearStopped(pageId)
+                StopResult.Success
             }
-            notionRepo.stopTimeEntry(
-                pageId = timer.notionPageId,
-                startISO = toNotionDateTime(startMs),
-                endISO = toNotionDateTime(endMs),
-                propertyMap = timer.propertyMap
-            )
+            EntryResult.StoppedElsewhere -> {
+                finishStoppedElsewhere(pageId)
+                StopResult.Success
+            }
+            EntryResult.EndBeforeStart -> StopResult.Failed(UiError.END_BEFORE_START)
+            is EntryResult.Failed -> if (isPageDeletedError(result.error.message)) {
+                clearStopped(pageId)
+                StopResult.Deleted
+            } else {
+                StopResult.Failed(uiError(UiError.STOP_FAILED, result.error))
+            }
         }
+    }
 
-        if (outcome.isSuccess) {
-            markStopped(timer.notionPageId)
-            settingsRepo.clearActiveTimer()
-            showIdle()
-            return StopResult.Success
-        }
-
-        val failure = outcome.exceptionOrNull()!!
-        if (isPageDeletedError(failure.message)) {
-            markStopped(timer.notionPageId)
-            settingsRepo.clearActiveTimer()
-            showIdle()
-            return StopResult.Deleted
-        }
-        return StopResult.Failed(uiError(UiError.STOP_FAILED, failure))
+    /** The entry [pageId] no longer runs: off the phone, and off the screen if it is still shown there. */
+    private suspend fun clearStopped(pageId: String) {
+        markStopped(pageId)
+        entryWriter.forget(pageId)
+        if (_uiState.value.activeTimer?.notionPageId == pageId) showIdle()
+        settingsRepo.clearActiveTimer(pageId)
     }
 
     /** The running entry turned out to be stopped on another device or in Notion: its end time there stays. */
     private suspend fun finishStoppedElsewhere(pageId: String) {
-        markStopped(pageId)
-        settingsRepo.clearActiveTimer()
-        showIdle()
+        // What was typed for it still goes to that entry.
+        saveEditsOf(pageId)
+        clearStopped(pageId)
         _uiState.update { it.copy(infoToast = "timer_stopped_elsewhere") }
     }
 
@@ -1034,6 +1049,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
      * entry keeps running. Nothing missing after all: it is stopped, as the tap asked.
      */
     fun stopFromNotification(pageId: String) {
+        val tappedAt = System.currentTimeMillis()
         accountScope.launch {
             // On a cold start the stored timer is put on screen first.
             withTimeoutOrNull(10_000L) {
@@ -1060,7 +1076,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                 _uiState.update { it.copy(stopError = blocked) }
                 return@launch
             }
-            stopTimer(pendingDescription = description, pendingExtras = extraEdits)
+            stopTimer(pendingDescription = description, pendingExtras = extraEdits, tappedAtMs = tappedAt)
         }
     }
 
@@ -1069,7 +1085,12 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
      *   view's input, which may not have been saved yet.
      * @param pendingExtras extra fields changed there and not saved yet.
      */
-    fun stopTimer(manualEndMs: Long? = null, pendingDescription: String? = null, pendingExtras: Map<String, String> = emptyMap()) {
+    fun stopTimer(
+        manualEndMs: Long? = null,
+        pendingDescription: String? = null,
+        pendingExtras: Map<String, String> = emptyMap(),
+        tappedAtMs: Long = System.currentTimeMillis(),
+    ) {
         val state = _uiState.value
         if (state.isStopping) return
         val timer = state.activeTimer ?: return
@@ -1094,7 +1115,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             if (saved is SaveResult.Refused) _uiState.update { it.copy(error = saved.message) }
-            when (val result = stopActivePage(manualEndMs)) {
+            when (val result = stopEntry(timer, tappedAtMs, manualEndMs)) {
                 is StopResult.Success -> {
                     val remainingRunning = _uiState.value.runningTimers.filter { it.pageId != stoppedPageId }
                     _uiState.update { it.copy(isStopping = false, runningTimers = remainingRunning, stopError = null) }
@@ -1109,7 +1130,8 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
                 is StopResult.Deleted -> {
                     val remainingRunning = _uiState.value.runningTimers.filter { it.pageId != stoppedPageId }
-                    _uiState.update { it.copy(isStopping = false, runningTimers = remainingRunning, deletedPageDialogVisible = true, deletedPageDialogTitle = stoppedTitle.ifBlank { null }) }
+                    _uiState.update { it.copy(isStopping = false, runningTimers = remainingRunning) }
+                    showDeletedPage(stoppedPageId, stoppedTitle)
                     if (remainingRunning.isNotEmpty()) {
                         loadRunningTimer(remainingRunning.first())
                     } else {
@@ -1154,28 +1176,27 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Stops the active timer, with what was typed for it. False when it is still running, or was deleted. */
     private suspend fun stopActive(): Boolean {
+        val tappedAt = System.currentTimeMillis()
         val state = _uiState.value
-        val timer = state.activeTimer
-        if (timer != null) {
-            // Same check as the Stop button: the entry keeps running, the new one isn't
-            // started, and the running view says what to fill in.
-            val description = shownDescription(state, timer)
-            val extraEdits = state.unsavedExtrasOf(timer.notionPageId)
-            val blocked = stopBlockedReason(state, timer, description.trim(), state.extraValues + extraEdits)
-            if (blocked != null) {
-                _uiState.update { it.copy(stopError = blocked) }
-                return false
-            }
-            _uiState.update { it.copy(isStopping = true, stopError = null) }
-            // What was typed but not written yet goes to Notion first.
-            val saved = saveDetails(timer.notionPageId, description, extraEdits)
-            if (saved is SaveResult.Failed) {
-                _uiState.update { it.copy(isStopping = false, stopError = saved.message) }
-                return false
-            }
-            if (saved is SaveResult.Refused) _uiState.update { it.copy(error = saved.message) }
+        val timer = state.activeTimer ?: return true
+        // Same check as the Stop button: the entry keeps running, the new one isn't
+        // started, and the running view says what to fill in.
+        val description = shownDescription(state, timer)
+        val extraEdits = state.unsavedExtrasOf(timer.notionPageId)
+        val blocked = stopBlockedReason(state, timer, description.trim(), state.extraValues + extraEdits)
+        if (blocked != null) {
+            _uiState.update { it.copy(stopError = blocked) }
+            return false
         }
-        val result = stopActivePage()
+        _uiState.update { it.copy(isStopping = true, stopError = null) }
+        // What was typed but not written yet goes to Notion first.
+        val saved = saveDetails(timer.notionPageId, description, extraEdits)
+        if (saved is SaveResult.Failed) {
+            _uiState.update { it.copy(isStopping = false, stopError = saved.message) }
+            return false
+        }
+        if (saved is SaveResult.Refused) _uiState.update { it.copy(error = saved.message) }
+        val result = stopEntry(timer, tappedAt, pickedEndOf(timer.notionPageId))
         _uiState.update { it.copy(isStopping = false) }
         when (result) {
             is StopResult.Success -> {
@@ -1186,7 +1207,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
             }
             is StopResult.Deleted -> {
                 stopService()
-                _uiState.update { it.copy(deletedPageDialogVisible = true, deletedPageDialogTitle = null) }
+                showDeletedPage(timer.notionPageId, null)
             }
             is StopResult.Failed -> {
                 _uiState.update { it.copy(stopError = result.message) }
@@ -1220,34 +1241,31 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         accountScope.launch {
             storeActiveTimer(timer.notionPageId)
             if (timer.propertyMap.timeEntryDateProp.isBlank()) return@launch
-            entryWrites.withLock {
-                // Stopped meanwhile: writing the start now would take the end time away again.
-                if (_uiState.value.activeTimer?.notionPageId != timer.notionPageId) return@withLock null
-                // The same when it was stopped on another device.
-                val entry = notionCall { notionRepo.fetchEntryState(timer.notionPageId, timer.propertyMap) }.getOrNull()
-                if (StopStart.alreadyStopped(entry, timer.propertyMap.timeEntryStatusRunning)) {
-                    if (_uiState.value.activeTimer?.notionPageId == timer.notionPageId) {
-                        finishStoppedElsewhere(timer.notionPageId)
-                        stopService()
-                        loadRunningTimers()
-                        loadRecentEntries()
-                    }
-                    return@withLock null
-                }
-                writeEntry(
-                    timer.notionPageId,
-                    mapOf(timer.propertyMap.timeEntryDateProp to mapOf("date" to mapOf("start" to newStartISO, "end" to null)))
-                ).onSuccess {
+            val pageId = timer.notionPageId
+            when (val result = writingEntry { entryWriter.moveStart(timer.toWrite(), newStartISO) }) {
+                EntryResult.Done -> {
                     _uiState.update { now ->
-                        val current = now.activeTimer?.takeIf { it.notionPageId == timer.notionPageId && it.rawStart == newStartISO }
-                            ?: return@update now
+                        val current = now.activeTimer?.takeIf { it.notionPageId == pageId && it.rawStart == newStartISO }
+                            ?: return@update now.copy(
+                                // Another timer is shown by now: the list still has the old start.
+                                runningTimers = now.runningTimers.map { if (it.pageId == pageId) it.copy(startISO = newStartISO) else it },
+                            )
                         now.copy(activeTimer = current.copy(startUnsaved = false))
                     }
-                    storeActiveTimer(timer.notionPageId)
+                    storeActiveTimer(pageId)
                 }
-            }?.onFailure { err ->
-                if (isPageDeletedError(err.message)) showDeletedPage(timer.description)
-                else _uiState.update { it.copy(error = uiError(UiError.UPDATE_FAILED, err)) }
+                EntryResult.StoppedElsewhere -> {
+                    if (_uiState.value.activeTimer?.notionPageId == pageId) stopService()
+                    finishStoppedElsewhere(pageId)
+                    loadRunningTimers()
+                    loadRecentEntries()
+                }
+                is EntryResult.Failed -> when {
+                    !isPageDeletedError(result.error.message) ->
+                        _uiState.update { it.copy(error = uiError(UiError.UPDATE_FAILED, result.error)) }
+                    _uiState.value.activeTimer?.notionPageId == pageId -> showDeletedPage(pageId, timer.description)
+                }
+                EntryResult.Outdated, EntryResult.EndBeforeStart -> Unit
             }
         }
         return true
@@ -1277,14 +1295,14 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             if (stored != null) {
-                // Switched on Windows while this screen was away. A timer picked up here is shown
+                // Switched or changed on Windows while this screen was away. A timer picked up here is shown
                 // just before it is stored, so look twice before taking the stored one.
-                if (stored.notionPageId != active.notionPageId) {
+                if (stored != active) {
                     delay(1_000L)
                     val now = _uiState.value
                     val latest = settingsRepo.getActiveTimer()
                     if (latest != null && !now.isStopping && !now.isStarting &&
-                        now.activeTimer?.notionPageId == active.notionPageId && latest.notionPageId != active.notionPageId
+                        now.activeTimer == active && latest != active
                     ) showActiveTimerFromElsewhere(latest)
                 }
                 // It may have been stopped elsewhere: stopping it here again would overwrite its end time.
@@ -1346,6 +1364,9 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         _uiState.update { it.copy(runningTimers = remaining) }
         // Another timer may be on screen by now; it keeps running.
         if (stopped != null && state.activeTimer?.notionPageId == stopped) {
+            // What was typed for it still goes to that entry.
+            saveEditsOf(stopped)
+            entryWriter.forget(stopped)
             _uiState.update { it.copy(isStopping = false) }
             showIdle()
             if (remaining.isNotEmpty() && !preparingStart) loadRunningTimer(remaining.first())
@@ -1499,8 +1520,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                     when {
                         isActiveTimer -> {
                             stopService()
-                            settingsRepo.clearActiveTimer()
-                            showIdle()
+                            clearStopped(info.pageId)
                             _uiState.update { it.copy(runningTimers = it.runningTimers.filter { r -> r.pageId != info.pageId }) }
                         }
                         info.isRunning -> {
@@ -1521,8 +1541,13 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun loadRunningTimer(rt: RunningTimerInfo) {
         val state = _uiState.value
+        // The timer on screen is being stopped: that is finished first.
+        if (state.isStopping) return
         val workspace = state.workspaces.firstOrNull { it.id == rt.workspaceId } ?: return
         saveEditsBeforeSwitchTo(rt.pageId)
+        // A start picked for it earlier that Notion never got is still the right one.
+        val unsavedStart = entryWriter.unsavedStart(rt.pageId)
+        val startISO = unsavedStart ?: rt.startISO
 
         // If another timer was active in UI, put it back in the list (it still runs in Notion)
         val previouslyActive = if (state.running && state.activeTimer != null) {
@@ -1538,15 +1563,17 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
 
         tickJob?.cancel()
 
-        val startMs = runCatching { parseIso(rt.startISO) }.getOrElse { System.currentTimeMillis() }
+        val startMs = runCatching { parseIso(startISO) }.getOrElse { System.currentTimeMillis() }
+        val titleStartMs = runCatching { parseIso(rt.startISO) }.getOrDefault(startMs)
         // A title this app generated for an empty description reads back as an
         // empty description, so the input is never pre-filled with a date.
-        val description = if (isFallbackDescription(rt.title, startMs, state.dateFormat)) "" else rt.title
+        val description = if (isFallbackDescription(rt.title, titleStartMs, state.dateFormat)) "" else rt.title
 
         val timer = ActiveTimer(
             notionPageId = rt.pageId,
-            roundedStart = rt.startISO,
-            rawStart = rt.startISO,
+            roundedStart = startISO,
+            rawStart = startISO,
+            startUnsaved = unsavedStart != null,
             workspaceId = rt.workspaceId,
             projectId = null,
             projectName = "",
@@ -1667,38 +1694,29 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun stopOtherRunningTimer(rt: RunningTimerInfo) {
-        val workspace = _uiState.value.workspaces.firstOrNull { it.id == rt.workspaceId }
-        val rounding = workspace?.roundingMinutes ?: 15
+        // Shown since the list was drawn: then it is stopped like any timer on screen.
+        if (_uiState.value.activeTimer?.notionPageId == rt.pageId) {
+            val state = _uiState.value
+            stopTimer(
+                manualEndMs = pickedEndOf(rt.pageId),
+                pendingDescription = state.activeTimer?.let { shownDescription(state, it) },
+                pendingExtras = state.unsavedExtrasOf(rt.pageId),
+            )
+            return
+        }
+        val tappedAt = System.currentTimeMillis()
         accountScope.launch {
-            notionCall {
-                val entry = if (rt.propertyMap.timeEntryDateProp.isBlank()) null else {
-                    notionCall { notionRepo.fetchEntryState(rt.pageId, rt.propertyMap) }.getOrNull()
+            val entry = EntryToWrite(rt.pageId, rt.propertyMap, rt.startISO, roundingMinutes = roundingOf(rt.workspaceId))
+            when (val result = entryWriter.stop(entry, tappedAt)) {
+                is EntryResult.Failed -> _uiState.update { it.copy(error = uiError(UiError.STOP_FAILED, result.error)) }
+                else -> {
+                    // Picked from the list while it was being stopped.
+                    if (_uiState.value.activeTimer?.notionPageId == rt.pageId) stopService()
+                    if (result == EntryResult.StoppedElsewhere) finishStoppedElsewhere(rt.pageId) else clearStopped(rt.pageId)
+                    _uiState.update { it.copy(runningTimers = it.runningTimers.filter { t -> t.pageId != rt.pageId }) }
+                    loadRunningTimers()
+                    loadRecentEntries()
                 }
-                // Stopped on another device or in Notion: the end time it got there stays.
-                if (StopStart.alreadyStopped(entry, rt.propertyMap.timeEntryStatusRunning)) return@notionCall
-                val rawStartMs = StopStart.resolve(parseIso(rt.startISO), entry?.start)
-                val startMs = if (rounding == 0) rawStartMs else roundToNearest(rawStartMs, rounding)
-                val nowMs = System.currentTimeMillis()
-                val endMs = if (rounding == 0) nowMs else {
-                    val minEnd = startMs + rounding * 60_000L
-                    val rounded = roundToNearest(nowMs, rounding)
-                    if (rounded < minEnd) minEnd else rounded
-                }
-                val startISO = toNotionDateTime(startMs)
-                notionRepo.stopTimeEntry(
-                    pageId = rt.pageId,
-                    startISO = startISO,
-                    endISO = toNotionDateTime(endMs),
-                    propertyMap = rt.propertyMap
-                )
-            }.onSuccess {
-                markStopped(rt.pageId)
-                val remainingRunning = _uiState.value.runningTimers.filter { t -> t.pageId != rt.pageId }
-                _uiState.update { it.copy(runningTimers = remainingRunning) }
-                loadRunningTimers()
-                loadRecentEntries()
-            }.onFailure { err ->
-                _uiState.update { it.copy(error = uiError(UiError.STOP_FAILED, err)) }
             }
         }
     }
@@ -1728,27 +1746,29 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun applyPreset(workspaceId: String, preset: Preset) {
-        val action: suspend () -> Unit = {
+        val action: suspend () -> Unit = action@{
             val state = _uiState.value
-            val workspace = state.workspaces.firstOrNull { it.id == workspaceId }
-            if (workspace != null) {
-                if (state.selectedWorkspaceId != workspaceId) {
-                    _uiState.update { it.copy(
-                        selectedWorkspaceId = workspaceId,
-                        extraFieldDefs = emptyList(),
-                        extrasLoading = workspace.extraProps.isNotEmpty()
-                    )}
-                    settingsRepo.saveLastWorkspaceId(workspaceId)
-                }
-                // startTimer() only writes a property if it has a loaded def for it, so
-                // this must be awaited before merging the preset's values in; otherwise,
-                // if defs for this workspace are still loading (e.g. a shortcut/preset
-                // fired right after launch, before the workspace's own selectWorkspace()
-                // load finished), the preset's defaults would silently be dropped.
-                if (_uiState.value.extraFieldDefs.isEmpty() && workspace.extraProps.isNotEmpty()) {
-                    loadExtraFieldDefsAndWait(workspace)
-                }
+            val workspace = state.workspaces.firstOrNull { it.id == workspaceId } ?: return@action
+            if (state.selectedWorkspaceId != workspaceId) {
+                _uiState.update { it.copy(
+                    selectedWorkspaceId = workspaceId,
+                    extraFieldDefs = emptyList(),
+                    // A field with the same name in the other workspace is another field.
+                    extraValues = emptyMap(),
+                    extrasLoading = workspace.extraProps.isNotEmpty()
+                )}
+                settingsRepo.saveLastWorkspaceId(workspaceId)
             }
+            // startTimer() only writes a property if it has a loaded def for it, so
+            // this must be awaited before merging the preset's values in; otherwise,
+            // if defs for this workspace are still loading (e.g. a shortcut/preset
+            // fired right after launch, before the workspace's own selectWorkspace()
+            // load finished), the preset's defaults would silently be dropped.
+            if (_uiState.value.extraFieldDefs.isEmpty() && workspace.extraProps.isNotEmpty()) {
+                loadExtraFieldDefsAndWait(workspace)
+            }
+            // Another workspace was picked while the fields were loading: the preset isn't for that one.
+            if (_uiState.value.selectedWorkspaceId != workspaceId) return@action
             _uiState.update { it.copy(
                 description = preset.pageTitle,
                 selectedProjectId = null,
@@ -1794,7 +1814,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
      * schema-backed source of truth) rather than from a saved preset.
      */
     fun startFromRecentEntry(entry: RecentEntryInfo) {
-        val action: suspend () -> Unit = {
+        val action: suspend () -> Unit = action@{
             val state = _uiState.value
             val workspace = state.workspaces.firstOrNull { it.id == entry.workspaceId }
             if (workspace != null) {
@@ -1802,6 +1822,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                     _uiState.update { it.copy(
                         selectedWorkspaceId = entry.workspaceId,
                         extraFieldDefs = emptyList(),
+                        extraValues = emptyMap(),
                         extrasLoading = workspace.extraProps.isNotEmpty()
                     )}
                     settingsRepo.saveLastWorkspaceId(entry.workspaceId)
@@ -1814,6 +1835,9 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                 ) {
                     loadExtraFieldDefsAndWait(workspace)
                 }
+
+                // Another workspace was picked while the fields were loading: the entry isn't for that one.
+                if (_uiState.value.selectedWorkspaceId != entry.workspaceId) return@action
 
                 val startMs = entry.startISO?.let { iso -> runCatching { parseIso(iso) }.getOrNull() }
                     ?: System.currentTimeMillis()
@@ -1849,6 +1873,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                         _uiState.update { it.copy(selectedProjectId = projectId) }
                     }
                 }
+                if (_uiState.value.selectedWorkspaceId != entry.workspaceId) return@action
                 startTimer()
             }
         }
@@ -1899,11 +1924,6 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     // --- Utilities (ported from JS) ---
-
-    private fun roundToNearest(ms: Long, minutes: Int): Long {
-        val intervalMs = minutes * 60_000L
-        return Math.round(ms.toDouble() / intervalMs) * intervalMs
-    }
 
     // Seconds are dropped so an entry's start/end read as whole minutes, the
     // same as the desktop app writes them (it always emits ":00").

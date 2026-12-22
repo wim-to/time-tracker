@@ -192,3 +192,32 @@ Shared rules have the same tests in both apps. The order of actions on the Andro
 Still open: TT-15, TT-16 and TT-17 (Low). By design: versions up to 1.12 can still overwrite a change made at the same moment on another device; after "Delete synced settings" another device that still syncs uploads its copy again; when the same field was changed on two devices, the one with the later clock wins, also when that clock is wrong.
 
 Not checked: two real devices syncing, a real Notion account, push delivery on a phone, and the installed Windows app.
+
+# Fifth round (2026-12-22)
+
+Focus: the same again, by three new reviewers, now also looking for what these problems have in common.
+
+| Id | Title | Area | Severity | Status |
+| --- | --- | --- | --- | --- |
+| R5-1 | After a first Stop that failed, the End time shown in the field was ignored and the entry ended now | Windows | High | FIXED |
+| R5-2 | Stopping one entry and clicking another in the list, or a start edit just before, could act on the wrong entry | both | Medium | FIXED |
+| R5-3 | The notification's Stop did not wait for a start edit from the screen, which could take the end time away | Android | Medium | FIXED |
+| R5-4 | When the entry couldn't be read for a moment, a stop or start edit could replace an end time set elsewhere | both | Medium | FIXED |
+| R5-5 | Text typed just before the entry was stopped from the notification or elsewhere was dropped | Android | Medium | FIXED |
+| R5-6 | An old description was saved over one changed on the PC, because the field had been tapped | Android | Medium | FIXED |
+| R5-7 | Extra fields or the project of the previous entry ended up in the next one (stopped elsewhere, deleted, a preset of another workspace, a "play" that failed) | both | Medium | FIXED |
+| R5-8 | A start time that couldn't be saved was lost after opening another running timer | both | Medium | FIXED |
+| R5-9 | A "stop failed" notification stayed after the entry was stopped some other way | Android | Medium | FIXED |
+| R5-10 | After "Delete synced settings", a new device on which only a theme or language was picked emptied the workspaces on the others | both | Medium | FIXED |
+| R5-11 | A preset or "play" could start in another workspace picked while its fields were loading | both | Low | FIXED |
+| R5-12 | An entry with a date but no time got the wrong start, or counted as stopped elsewhere | both | Low | FIXED |
+| R5-13 | Creating an entry could be sent twice by the HTTP library on a bad connection | Android | Low | FIXED |
+| R5-14 | Closing the message about a deleted entry, or clearing a stored timer, could clear another running timer | both | Low | FIXED |
+| R5-15 | A crash between storing the new sign-in and switching the settings left one account with the other's settings | both | Low | FIXED |
+| R5-16 | An account set aside by version 1.12 got the theme and language of the other account, and synced them | Windows | Low | FIXED |
+
+**What they have in common.** Most timer findings of the last three rounds have one cause: an action looked up "the timer on screen" again after waiting for Notion, and there were several ways to stop or clear a timer next to each other, each with its own order and checks. Fixing one left the others. Now each app has one place that writes an entry's start and end. It takes the entry at the click, does one write at a time, and writes nothing when it can't read the entry first (`docs/architecture.md`, "Stop").
+
+Still open: TT-15, TT-16 and TT-17 (Low), and two choices left as they are. **Retry** after a failed stop ends the entry when Retry is clicked, unless an end time was filled in. After "Delete synced settings", a device that was away for a while and still syncs can put its older copy on the server; the others merge it, so something they had deleted can come back.
+
+The order of actions on Windows is tested against a small Notion that answers late (`src/store/entryWrites.test.js`), the entry writer on Android in `EntryWriterTest`. What the Android timer screen shows around it was checked by reading.

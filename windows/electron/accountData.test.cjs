@@ -196,3 +196,37 @@ test('an account set aside by an earlier version gets the preferences it last sy
   assert.equal(store.data.theme, 'light');
   assert.equal(store.data.locale, 'en');
 });
+
+test('an account set aside with neither gets the defaults, not the other account\'s, and takes the server\'s next', () => {
+  const synced = '2026-12-01T10:00:00.000Z';
+  const setAside = (dates) => memoryStore({ ...workSettings(), dataAccount: WORK, otherAccountsData: { [HOME]: { workspaces: [{ id: 'h' }], ...dates } } });
+  const store = setAside({ settingsUpdatedAt: synced, lastSyncedUpdatedAt: synced });
+  createAccountData(store).signedInAs(HOME);
+  assert.equal(store.data.theme, 'auto');
+  assert.equal(store.data.locale, 'system');
+  // In step with a copy that isn't the server's any more: the next sync takes what is there.
+  assert.equal(store.data.settingsUpdatedAt, store.data.lastSyncedUpdatedAt);
+  assert.ok(store.data.lastSyncedUpdatedAt < synced);
+  // A change that was never sent stays one.
+  const changed = setAside({ settingsUpdatedAt: '2026-12-02T10:00:00.000Z', lastSyncedUpdatedAt: synced });
+  createAccountData(changed).signedInAs(HOME);
+  assert.deepEqual([changed.data.settingsUpdatedAt, changed.data.lastSyncedUpdatedAt], ['2026-12-02T10:00:00.000Z', synced]);
+});
+
+test('the previous sign-in is gone before its settings are replaced, and back when that fails', () => {
+  const store = memoryStore({ ...workSettings(), dataAccount: WORK, notionAuth: 'work' });
+  const options = { beforeSwitch: () => { store.set('notionAuth', null); return () => store.set('notionAuth', 'work'); } };
+  createAccountData(store, options).signedInAs(HOME);
+  // Wherever the app is ended, the sign-in in the file is never next to another account's settings.
+  for (const file of store.writes) assert.ok(file.notionAuth === null || file.dataAccount === WORK);
+
+  const failing = memoryStore({ ...workSettings(), dataAccount: WORK, notionAuth: 'work' });
+  const set = failing.set;
+  failing.set = (key, value) => { if (typeof key === 'object') throw new Error('disk full'); set(key, value); };
+  const accounts = createAccountData(failing, { beforeSwitch: () => { failing.set('notionAuth', null); return () => failing.set('notionAuth', 'work'); } });
+  assert.throws(() => accounts.signedInAs(HOME), /disk full/);
+  assert.deepEqual([failing.data.notionAuth, failing.data.dataAccount, accounts.version()], ['work', WORK, 1]);
+  // The same account again: nothing is replaced, so nobody is signed out.
+  accounts.signedInAs(WORK);
+  assert.equal(failing.data.notionAuth, 'work');
+});
