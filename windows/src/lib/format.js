@@ -30,6 +30,28 @@ export function addDays(date, days) {
   return result;
 }
 
+/** Combines the date of `base` with an "HH:MM" string from a time input. */
+export function timeOnDate(base, hhmm) {
+  const { hours, minutes } = parseTimeStr(hhmm);
+  const result = new Date(base);
+  result.setHours(hours, minutes, 0, 0);
+  return result;
+}
+
+const NEAR_MS = 6 * 3_600_000;
+
+/**
+ * "HH:MM" for changing the start `base`: on the same day, unless the day before or after brings it
+ * within six hours. Of a timer started at 23:50, 00:10 is twenty minutes later, not almost a day
+ * earlier. Same rule as the Android app (`ClockTimes.kt`).
+ */
+export function nearestTime(base, hhmm) {
+  const sameDay = timeOnDate(base, hhmm);
+  const near = (date) => Math.abs(date - base) <= NEAR_MS;
+  if (near(sameDay)) return sameDay;
+  return [addDays(sameDay, -1), addDays(sameDay, 1)].find(near) ?? sameDay;
+}
+
 /** Every date format offered in Settings. */
 export const DATE_FORMATS = ['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD'];
 

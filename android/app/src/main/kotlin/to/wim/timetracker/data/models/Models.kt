@@ -64,7 +64,9 @@ data class ActiveTimer(
     val projectName: String = "",
     val description: String = "",
     val propertyMap: PropertyMap = PropertyMap(),
-    val extraValues: Map<String, String> = emptyMap()
+    val extraValues: Map<String, String> = emptyMap(),
+    /** The start was changed here and Notion doesn't have it yet: a stop writes this one. */
+    val startUnsaved: Boolean = false,
 )
 
 data class NamedOption(val id: String, val name: String)

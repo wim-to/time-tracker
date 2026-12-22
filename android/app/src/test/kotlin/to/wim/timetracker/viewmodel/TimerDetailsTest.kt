@@ -86,4 +86,12 @@ class TimerDetailsTest {
         assertEquals(mapOf("Tag" to "x"), unsaved.without("b", mapOf("Client" to "Acme")).values)
         assertEquals(unsaved, unsaved.without("b", mapOf("Client" to "Older")))
     }
+
+    @Test
+    fun `only what was typed while the entry was being made is saved to it afterwards`() {
+        val defs = listOf(field("Notes", "rich_text"), field("Tag", "select"))
+        val sent = mapOf("Notes" to "", "Tag" to "x")
+        assertEquals(emptyMap<String, String>(), TimerDetails.typedSince(sent, sent, defs))
+        assertEquals(mapOf("Notes" to "typed"), TimerDetails.typedSince(sent, sent + ("Notes" to "typed") + ("Gone" to "y"), defs))
+    }
 }

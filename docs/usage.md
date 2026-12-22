@@ -41,7 +41,7 @@ Until you are signed in and a workspace is set, the timer screen shows **Connect
 
 **Settings** › **Sign in with Notion** (Android: **Settings** › **Notion** › **Sign in with Notion**). Your browser opens Notion's page: choose your workspace, tick the pages and databases the app may use (your Time Entries database, the projects database, and a page for settings sync), and click **Allow**. Back in the app you see **Signed in to <workspace>**.
 
-To share more (or fewer) pages later: **Settings** › **Choose pages** (Android: on the **Notion** page). **Sign out** forgets the sign-in on this device. On Windows, your workspaces and presets stay for when you sign in again; if you sign in to a different Notion account (or the same one in another Notion workspace), that account starts with its own workspaces, and the first account's come back when you sign in to it again. On Android your workspaces and presets also stay after signing out; signing in with a different Notion account removes them from the phone.
+To share more (or fewer) pages later: **Settings** › **Choose pages** (Android: on the **Notion** page). **Sign out** forgets the sign-in on this device. Your workspaces and presets stay for when you sign in again. If you sign in to a different Notion account (or the same one in another Notion workspace), that account starts with its own workspaces, and the first account's come back when you sign in to it again. Theme, language and formats go along with the account; a new account starts with the ones in use.
 
 ### 2.2 Add a workspace
 
@@ -85,7 +85,7 @@ A Notion row appears with the running status. On Windows the tray stopwatch turn
 |---|---|
 | Edit the description | Title saved shortly after you stop typing (right away on **Enter** or when you click away) |
 | Change an extra field | Saved shortly after you stop typing |
-| Change **Start time** | Start corrected, e.g. if you forgot to press Start. A time later than now is refused |
+| Change **Start time** | Start corrected, e.g. if you forgot to press Start. Around midnight, a time just across it goes to the day next to it. A time later than now is refused |
 | Fill **End time** | Stops the timer at that time |
 
 ### Stop
@@ -96,7 +96,7 @@ Also possible:
 - **Windows:** tray icon › right-click › **Stop timer**. Unsaved edits are saved first here too, and when you pick **Stop and start new**. Both also check the required fields, like **Stop**: while one is empty the timer keeps running, the window opens on the timer and the message says what to fill in.
 - **Android:** **Stop** in the notification, even with the app closed. While a required description or field is empty, it opens the app on the running timer, which says what to fill in, and the timer keeps running. **Stop and start new** checks the same.
 
-A start time you changed on another device or in Notion is kept: the app reads it again just before it stops the entry.
+A start time you changed on another device or in Notion is kept: the app reads it again just before it stops the entry. An entry that was already stopped there keeps its end time.
 
 ### Lists on the timer screen
 

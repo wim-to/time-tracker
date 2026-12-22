@@ -1,8 +1,9 @@
 package to.wim.timetracker.data.repository
 
+import to.wim.timetracker.data.api.EntryState
 import to.wim.timetracker.data.api.NotionAuth
 import to.wim.timetracker.data.api.NotionClient
-import to.wim.timetracker.data.api.dateStartOf
+import to.wim.timetracker.data.api.entryStateOf
 import to.wim.timetracker.data.models.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -109,9 +110,9 @@ class NotionRepository(
     suspend fun fetchPageProperties(pageId: String) =
         client.fetchPageProperties(auth, pageId)
 
-    /** The entry's start as Notion has it now (read again just before a stop, see [StopStart]). */
-    suspend fun fetchEntryStart(pageId: String, dateProp: String): String? =
-        dateStartOf(client.fetchPageProperties(auth, pageId), dateProp)
+    /** The entry's times and status as Notion has them now (read again just before a stop, see [StopStart]). */
+    suspend fun fetchEntryState(pageId: String, propertyMap: PropertyMap): EntryState =
+        entryStateOf(client.fetchPageProperties(auth, pageId), propertyMap)
 
     suspend fun deletePage(pageId: String) = client.deletePage(auth, pageId)
 

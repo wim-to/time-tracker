@@ -583,8 +583,8 @@ test('another Notion account starts with its own settings: nothing of the previo
   assert.equal(s.selectedWorkspaceId, 'home');
   assert.equal(s.settingsUpdatedAt, '2026-05-05T00:00:00.000Z');
   assert.equal(s.lastSyncedUpdatedAt, '2026-05-05T00:00:00.000Z');
-  // This PC's own preferences are not the account's.
-  assert.equal(s.theme, 'dark');
+  // The theme it was last used with, not the one of the previous account.
+  assert.equal(s.theme, 'light');
   assert.equal(settingsChanged, 1);
   // Nothing of the previous account was written back.
   assert.ok(!log.saved.some((d) => 'workspaces' in d || 'activeTimer' in d));
@@ -1090,4 +1090,135 @@ test('stopping a timer from the list keeps a start that was changed in Notion me
   api.getPageProperties = async () => { throw new Error('offline'); };
   await useStore.getState().stopOtherRunningTimer(timer);
   assert.equal(stopped[1].startISO, toNotionDateTime(new Date(timer.startISO)));
+});
+
+// ---- Changes on their way while something else happens ----
+const quiet = async () => {
+  const { useStore } = await import('./useStore.js');
+  const { toNotionDateTime } = await import('../lib/format.js');
+  const q = quietApi();
+  await new Promise((r) => setTimeout(r, 30));
+  q.log.saved.length = 0; q.log.stopped.length = 0; q.log.updated.length = 0;
+  return { useStore, toNotionDateTime, ...q };
+};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const min0 = (h) => new Date(Math.floor(Date.now() / 60000) * 60000 - h * 3600e3);
+const ws1 = { id: 'ws1', name: 'Work', roundingMinutes: 0, timeEntriesDbId: 'db1', propertyMap: { timeEntryDateProp: 'Date', timeEntryStatusProp: 'Status', timeEntryStatusRunning: 'Running', timeEntryStatusDone: 'Done' } };
+
+/** A page in Notion: reads answer quicker than writes, as the real API does. */
+const fakePage = (api, start, patchMs = 40) => {
+  const page = { start, end: null, status: 'Running' };
+  api.getPageProperties = async () => { await wait(5); return { Date: { date: { start: page.start, end: page.end } }, Status: { status: { name: page.status } } }; };
+  api.updatePage = async (_id, p) => { await wait(patchMs); page.start = p.Date.date.start; page.end = p.Date.date.end; };
+  api.stopTimeEntry = async (p) => { await wait(20); page.start = p.startISO; page.end = p.endISO; page.status = 'Done'; };
+  return page;
+};
+
+test('a new start typed and Stop clicked at once: the new start is stored', async () => {
+  const { useStore, toNotionDateTime, api } = await quiet();
+  const page = fakePage(api, toNotionDateTime(min0(2)), 15);
+  useStore.setState(runningState({ workspaces: [ws1], extraFieldDefs: [], extraValues: {} }));
+  const edit = useStore.getState().updateStartTime(min0(4)); // blur of the field
+  await useStore.getState().stopTimer();                     // the click that caused the blur
+  await edit;
+  assert.equal(page.start, toNotionDateTime(min0(4)));
+});
+
+test('a start that is saved slowly does not take the end time away', async () => {
+  const { useStore, toNotionDateTime, api } = await quiet();
+  const page = fakePage(api, toNotionDateTime(min0(2)), 80);
+  useStore.setState(runningState({ workspaces: [ws1], extraFieldDefs: [], extraValues: {} }));
+  const edit = useStore.getState().updateStartTime(min0(4));
+  await useStore.getState().stopTimer();
+  await edit;
+  assert.equal(page.status, 'Done');
+  assert.ok(page.end, 'the entry is Done without an end time');
+});
+
+test('a start that could not be saved is still the one a later stop writes', async () => {
+  const { useStore, toNotionDateTime, api } = await quiet();
+  const page = fakePage(api, toNotionDateTime(min0(2)));
+  api.updatePage = async () => { throw new Error('Network error reaching Notion: x'); };
+  useStore.setState(runningState({ workspaces: [ws1], extraFieldDefs: [], extraValues: {} }));
+  await useStore.getState().updateStartTime(min0(4));
+  assert.equal(useStore.getState().timer.startISO, toNotionDateTime(min0(4)));
+  await useStore.getState().stopTimer();
+  assert.equal(page.start, toNotionDateTime(min0(4)));
+});
+
+test('an entry already stopped elsewhere keeps its end time', async () => {
+  const { useStore, toNotionDateTime, api } = await quiet();
+  const page = fakePage(api, toNotionDateTime(min0(16)));
+  page.end = toNotionDateTime(min0(15)); page.status = 'Done'; // stopped on the phone 15 h ago, PC asleep since
+  const before = page.end;
+  useStore.setState(runningState({ workspaces: [ws1], extraFieldDefs: [], extraValues: {} }));
+  await useStore.getState().stopTimer();
+  assert.equal(page.end, before);
+});
+
+test('"Stop and start new" starts the new one, also while another timer runs in another workspace', async () => {
+  const { useStore, api } = await quiet();
+  const mk = (id) => ({ ...ws1, id, name: id, timeEntriesDbId: 'db-' + id, extraProps: [{ propName: 'Client' }] });
+  const created = [];
+  api.createTimeEntry = async (p) => { created.push(p); return { pageId: 'new' }; };
+  api.getDatabaseSchema = async () => { await wait(20); return { Client: { type: 'rich_text' } }; };
+  api.fetchRunningTimers = async (db) => { await wait(3); return db === 'db-C' ? [{ pageId: 'other', title: 'Other', startISO: min0(1).toISOString() }] : []; };
+  const st = runningState({ workspaces: [mk('A'), mk('B'), mk('C')], selectedWorkspaceId: 'A', recentlyStopped: {}, runningTimersLoading: false });
+  st.timer.workspaceId = 'A';
+  useStore.setState(st);
+  // Timer.jsx: useEffect(() => loadRunningTimers(), [timer.running])
+  let was = true;
+  const un = useStore.subscribe((s) => { if (s.timer.running !== was) { was = s.timer.running; s.loadRunningTimers(); } });
+  await useStore.getState().applyPreset('B', { id: 'p', name: 'P', pageTitle: 'Preset title' });
+  useStore.getState().onConfirmAlreadyRunning();
+  await wait(250); un();
+  const s = useStore.getState();
+  clearInterval(s.timer.tickInterval);
+  assert.deepEqual(created.map((c) => [c.dbId, c.title]), [['db-B', 'Preset title']]);
+});
+
+test('a description typed while the timer is starting is kept and saved', async () => {
+  const { useStore, api, log } = await quiet();
+  api.createTimeEntry = async () => { await wait(20); return { pageId: 'n4' }; };
+  useStore.setState(runningState({ workspaces: [{ ...ws1, propertyMap: { ...ws1.propertyMap, timeEntryTitleProp: 'Name' } }], description: '', extraFieldDefs: [], extraValues: {}, timer: { running: false, notionPageId: null } }));
+  const p = useStore.getState().startTimer();
+  await wait(5);
+  useStore.getState().setDescription('Typed after Start');
+  await p;
+  assert.equal(useStore.getState().typedWhileStarting.description, 'Typed after Start');
+  await wait(20);
+  const s = useStore.getState(); clearInterval(s.timer.tickInterval);
+  assert.equal(s.description, 'Typed after Start');
+  assert.equal(log.updated.length, 1);
+});
+
+test('the Retry of an old failed stop leaves another timer alone', async () => {
+  const { useStore, api, log } = await quiet();
+  const ok = api.stopTimeEntry;
+  api.getPageProperties = async () => ({});
+  api.stopTimeEntry = async () => { throw new Error('Network error reaching Notion: x'); };
+  useStore.setState(runningState({ workspaces: [ws1], extraFieldDefs: [], extraValues: {}, toasts: [] }));
+  await useStore.getState().stopTimer();
+  api.stopTimeEntry = ok;
+  const retry = useStore.getState().toasts.find((x) => x.action);
+  await useStore.getState().stopTimer(); // Stop button again: works
+  assert.equal(useStore.getState().toasts.some((x) => x.action), false);
+  const st = runningState({ workspaces: [ws1], extraFieldDefs: [], extraValues: {} });
+  st.timer.notionPageId = 'p2';
+  delete st.toasts;
+  useStore.setState(st);
+  await retry.action.run();
+  assert.deepEqual(log.stopped.map((x) => x.pageId), ['p1']);
+});
+
+test('changing the start of an entry stopped elsewhere shows that, and keeps its end time', async () => {
+  const { useStore, toNotionDateTime, api, log } = await quiet();
+  const page = fakePage(api, toNotionDateTime(min0(3)));
+  page.end = toNotionDateTime(min0(2)); page.status = 'Done';
+  const before = { ...page };
+  useStore.setState(runningState({ workspaces: [ws1], extraFieldDefs: [], extraValues: {} }));
+  await useStore.getState().updateStartTime(min0(4));
+  assert.deepEqual(page, before);
+  assert.equal(useStore.getState().timer.running, false);
+  assert.ok(log.saved.some((saved) => saved.activeTimer === null));
 });

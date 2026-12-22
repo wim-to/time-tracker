@@ -1,5 +1,27 @@
 # Technical decisions
 
+## 2026-12-22: Theme, language and formats go along with the Notion account, on both apps
+
+They used to stay with the device when another Notion account signed in. They are synced, though, so
+the first account's theme and language were sent to the other account's devices. They are now set
+aside and brought back with the account's workspaces. Android did not set anything aside: it removed
+the previous account's data, and with it changes that were not synced yet. It now does what Windows
+does. The set-aside settings stay on the device (on Android also in the phone's own backup).
+
+## 2026-12-22: What was uploaded is remembered until the server answers
+
+When the connection dropped after the server stored an upload, the device compared later changes with
+the copy from before it, and something deleted since came back. Both apps now keep what they sent and
+use it in the merge. A server copy with an older date than the last one is merged instead of taken
+over. The synced payload did not change. Rejected: an id per upload on the server, which would store
+more there.
+
+## 2026-12-22: A stop leaves an entry that was already stopped alone
+
+Both apps check the entry in Notion before a stop or a new start time is written. With an end time and
+a status that is no longer the running one, it keeps its end time. An entry with an end time that
+still has the running status is stopped as before.
+
 ## 2026-12-22: The server dates settings from a device with a wrong clock
 
 A device whose clock was wrong could never sync: too far ahead was refused, and behind could be. Since

@@ -27,6 +27,7 @@ class SettingsSyncerTest {
     /** Stores as SettingsRepository does: a change made since the state was read is never overwritten. */
     private class FakeStore(var workspaces: List<Workspace>, var changedAt: String?, var synced: SyncPayload?) : SyncStore {
         var enabled = true
+        var sent: SyncPayload? = null
 
         fun edit(at: String, workspaces: List<Workspace>) {
             this.workspaces = workspaces
@@ -35,24 +36,31 @@ class SettingsSyncerTest {
 
         override suspend fun isSyncEnabled() = enabled
 
-        override suspend fun syncState() = SyncState(SyncPayload(changedAt.orEmpty(), workspaces), changedAt, synced?.updatedAt, synced)
+        override suspend fun syncState() = SyncState(SyncPayload(changedAt.orEmpty(), workspaces), changedAt, synced?.updatedAt, synced, sent)
 
         override suspend fun applySynced(seen: SyncState, settings: SyncPayload, remote: SyncPayload): Boolean {
             if (changedAt != seen.settingsUpdatedAt) return false
             workspaces = settings.workspaces
             changedAt = settings.updatedAt
             synced = remote
+            sent = null
             return true
         }
 
         override suspend fun markPushed(seen: SyncState, pushed: SyncPayload) {
             if (changedAt == seen.settingsUpdatedAt) changedAt = pushed.updatedAt
             synced = pushed
+            sent = null
+        }
+
+        override suspend fun markSending(sent: SyncPayload?) {
+            this.sent = sent
         }
 
         override suspend fun stopSyncing() {
             enabled = false
             synced = null
+            sent = null
         }
 
         override suspend fun removeOldSyncPage() = Unit
@@ -64,6 +72,8 @@ class SettingsSyncerTest {
         var afterGet: suspend () -> Unit = {}
         /** The date the server stores a push under when the phone's clock is wrong. */
         var ownDate: String? = null
+        /** The next push is stored, but its answer never arrives. */
+        var loseAnswer = false
 
         override suspend fun get() = stored.also { afterGet() }
 
@@ -72,6 +82,10 @@ class SettingsSyncerTest {
             if (stored?.updatedAt != base) return PushResult(false, stored)
             puts += payload
             stored = payload.copy(updatedAt = ownDate ?: payload.updatedAt)
+            if (loseAnswer) {
+                loseAnswer = false
+                throw java.io.IOException("connection lost")
+            }
             return PushResult(true, stored)
         }
 
@@ -217,5 +231,53 @@ class SettingsSyncerTest {
         server.stored = settings(t2, ws("a"), ws("b"), ws("c"))
         syncer.syncNow()
         assertEquals(listOf("a", "c"), server.stored?.workspaces?.map { it.id })
+    }
+
+    @Test
+    fun `something deleted after a push whose answer got lost stays deleted`() = runBlocking {
+        val store = FakeStore(listOf(ws("a"), ws("b")), t2, settings(t1, ws("a")))
+        val server = FakeServer(settings(t1, ws("a"))).apply { loseAnswer = true }
+        val syncer = syncer(store, server)
+        runCatching { syncer.syncNow() }
+        assertEquals(listOf("a", "b"), server.stored?.workspaces?.map { it.id })
+        store.edit(t3, listOf(ws("a")))
+        syncer.syncNow()
+        assertEquals(listOf("a"), store.workspaces.map { it.id })
+        assertEquals(listOf("a"), server.stored?.workspaces?.map { it.id })
+        assertNull(store.sent)
+    }
+
+    @Test
+    fun `the same when another device already built on that push`() = runBlocking {
+        val store = FakeStore(listOf(ws("a"), ws("b")), t2, settings(t1, ws("a")))
+        val server = FakeServer(settings(t1, ws("a"))).apply { loseAnswer = true }
+        val syncer = syncer(store, server)
+        runCatching { syncer.syncNow() }
+        server.stored = settings(t3, ws("a"), ws("b"), ws("c"))
+        store.edit(t3, listOf(ws("a")))
+        syncer.syncNow()
+        assertEquals(listOf("a", "c"), store.workspaces.map { it.id })
+        assertEquals(listOf("a", "c"), server.stored?.workspaces?.map { it.id })
+    }
+
+    @Test
+    fun `an unanswered push without later changes is simply in step`() = runBlocking {
+        val store = FakeStore(listOf(ws("a"), ws("b")), t2, settings(t1, ws("a")))
+        val server = FakeServer(settings(t1, ws("a"))).apply { loseAnswer = true }
+        val syncer = syncer(store, server)
+        runCatching { syncer.syncNow() }
+        syncer.syncNow()
+        assertEquals(1, server.puts.size)
+        assertEquals(server.stored, store.synced)
+        assertNull(store.sent)
+    }
+
+    @Test
+    fun `an old copy put on an emptied server doesn't remove what is on this phone`() = runBlocking {
+        val store = FakeStore(listOf(ws("a"), ws("b")), t2, settings(t2, ws("a"), ws("b")))
+        val server = FakeServer(settings(t1, ws("a"), ws("old")))
+        syncer(store, server).syncNow()
+        assertEquals(setOf("a", "b", "old"), store.workspaces.map { it.id }.toSet())
+        assertEquals(store.workspaces, server.stored?.workspaces)
     }
 }

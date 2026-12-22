@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeSettings, nextStamp, sameSettings, syncDecision } from './syncDecision.js';
+import { mergeBase, mergeSettings, nextStamp, sameSettings, syncDecision } from './syncDecision.js';
 
 const T1 = '2026-10-31T10:00:00.000Z';
 const T2 = '2026-10-31T11:00:00.000Z';
@@ -46,9 +46,14 @@ test('in step: nothing to do', () => {
   assert.equal(syncDecision({ settingsUpdatedAt: T1, lastSyncedUpdatedAt: T1, hasSettings: true }, { updatedAt: T1 }), 'none');
 });
 
-test('a server copy with an older date than the one this device is in step with is taken', () => {
-  // The copy was deleted and another device stored its own since.
-  assert.equal(syncDecision({ settingsUpdatedAt: T2, lastSyncedUpdatedAt: T2, hasSettings: true }, { updatedAt: T1 }), 'pull');
+test('a server copy with an older date than the one this device is in step with is merged, without a base', () => {
+  // The copy was deleted and a device that had been away stored its old one since: taking that
+  // over lost everything changed after it.
+  const local = { settingsUpdatedAt: T2, lastSyncedUpdatedAt: T2, hasSettings: true, syncedSettings: settings(T2, []) };
+  assert.equal(syncDecision(local, { updatedAt: T1 }), 'merge');
+  assert.equal(syncDecision({ ...local, settingsUpdatedAt: T3 }, { updatedAt: T1 }), 'merge');
+  assert.equal(mergeBase(local, { updatedAt: T1 }), null);
+  assert.equal(mergeBase(local, { updatedAt: T3 }), local.syncedSettings);
 });
 
 // ---- mergeSettings ----
@@ -157,4 +162,41 @@ test('a new date is always later than the ones it follows', () => {
 
 test('a date far in the future is not followed: the server refuses those', () => {
   assert.equal(nextStamp(Date.parse(T2), '2031-01-01T00:00:00.000Z', 'nonsense'), T2);
+});
+
+test('the name, color, rounding and required description of a workspace merge separately, its database as one', () => {
+  const w = { ...ws('a'), timeEntriesDbId: 'db', propertyMap: { d: 'Date' }, color: '#111111', roundingMinutes: 15 };
+  const base = settings(T1, [w]);
+  const local = settings(T3, [{ ...w, name: 'Here', timeEntriesDbId: 'db2', propertyMap: { d: 'When' } }]);
+  const { color: _dropped, ...withoutColor } = w;
+  const remote = settings(T2, [{ ...withoutColor, roundingMinutes: 5, descriptionRequired: true }]);
+  assert.deepEqual(mergeSettings(base, local, remote).workspaces, [
+    { id: 'a', name: 'Here', timeEntriesDbId: 'db2', propertyMap: { d: 'When' }, roundingMinutes: 5, descriptionRequired: true, presets: [] },
+  ]);
+});
+
+test('an order changed on one side stays when the other side added or deleted something', () => {
+  const base = settings(T1, [ws('a', { presets: ['p1', 'p2', 'p3'].map((id) => preset(id)) })]);
+  const ordered = (updatedAt, ids) => settings(updatedAt, [ws('a', { presets: ids.map((id) => preset(id)) })]);
+  const ids = (local, remote) => mergeSettings(base, local, remote).workspaces[0].presets.map((p) => p.id);
+  assert.deepEqual(ids(ordered(T3, ['p1', 'p2', 'p3', 'p4']), ordered(T2, ['p3', 'p1', 'p2'])), ['p3', 'p1', 'p2', 'p4']);
+  assert.deepEqual(ids(ordered(T2, ['p3', 'p1', 'p2']), ordered(T3, ['p1', 'p3'])), ['p3', 'p1']);
+});
+
+test('what was uploaded without an answer is not taken for a change by another device', () => {
+  const base = settings(T1, [ws('a', { presets: [preset('p1')] })]);
+  // Uploaded: a new preset, a name and a theme. All three were undone here since.
+  const sent = settings(T2, [ws('a', { name: 'Sent', presets: [preset('p1'), preset('p2')] })], { theme: 'dark' });
+  const local = settings(T2, [ws('a', { presets: [preset('p1')] })]);
+  // Another device took it over and added one of its own.
+  const remote = settings(T3, [ws('a', { name: 'Sent', presets: [preset('p1'), preset('p2'), preset('p3')] })], { theme: 'dark', locale: 'nl' });
+  const merged = mergeSettings(base, local, remote, sent);
+  assert.deepEqual(merged.workspaces, [ws('a', { presets: [preset('p1'), preset('p3')] })]);
+  assert.equal(merged.theme, 'auto');
+  assert.equal(merged.locale, 'nl');
+  // It never arrived: the usual merge.
+  const other = settings(T3, [ws('a', { presets: [preset('p1'), preset('p3')] })], { locale: 'nl' });
+  const [kept] = mergeSettings(base, sent, other, sent).workspaces;
+  assert.equal(kept.name, 'Sent');
+  assert.deepEqual(kept.presets.map((p) => p.id).sort(), ['p1', 'p2', 'p3']);
 });

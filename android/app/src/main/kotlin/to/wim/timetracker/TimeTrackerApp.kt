@@ -99,12 +99,12 @@ class TimeTrackerApp : Application() {
 
         override suspend fun setOwner(key: AccountKey) = settingsRepository.saveAccountOwner(key)
 
-        override suspend fun clear() {
-            settingsRepository.clearAccountData()
+        override suspend fun switchTo(key: AccountKey) {
+            settingsRepository.switchAccountData(key)
             notionRepository.invalidateMetadataCache()
             // The running-timer notification, whose Stop button would write to the old entry.
             stopService(Intent(this@TimeTrackerApp, TimerForegroundService::class.java))
-            ShortcutHelper.updateShortcuts(this@TimeTrackerApp, emptyList())
+            ShortcutHelper.updateShortcuts(this@TimeTrackerApp, settingsRepository.getWorkspaces())
         }
     }
 

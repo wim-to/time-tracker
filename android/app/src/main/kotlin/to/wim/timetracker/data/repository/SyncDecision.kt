@@ -18,7 +18,11 @@ enum class SyncDecision {
      */
     Push,
 
-    /** Both sides changed since they were last in step ([SyncMerge]). */
+    /**
+     * Both sides changed since they were last in step ([SyncMerge]), or the server's copy is older
+     * than the one this device was in step with. The copy was deleted then, and a device that had
+     * been away put its old settings there.
+     */
     Merge,
 
     /** Nothing to do. */
@@ -37,9 +41,17 @@ enum class SyncDecision {
             if (remoteUpdatedAt == null) return if (localAt != null || hasSettings) Push else None
             if (syncedAt == null && !hasSettings) return Pull
             val changedHere = if (localAt != null) localAt != syncedAt else hasSettings
+            if (startedAgain(syncedAt, remoteUpdatedAt)) return Merge
             if (!changedHere) return if (remoteUpdatedAt == localAt) None else Pull
             return if (remoteUpdatedAt == syncedAt) Push else Merge
         }
+
+        /**
+         * The server's copy never gets an older date, so an older one is another copy. The one this
+         * device was in step with says nothing about it: such a merge has no base.
+         */
+        fun startedAgain(lastSyncedUpdatedAt: String?, remoteUpdatedAt: String): Boolean =
+            !lastSyncedUpdatedAt.isNullOrEmpty() && remoteUpdatedAt < lastSyncedUpdatedAt
     }
 }
 

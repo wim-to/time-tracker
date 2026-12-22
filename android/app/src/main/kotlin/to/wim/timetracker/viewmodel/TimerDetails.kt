@@ -36,6 +36,10 @@ object TimerDetails {
         }
     }
 
+    /** The extra fields that differ from what a new entry was made with ([sent]): changed while it was being made. */
+    fun typedSince(sent: Map<String, String>, now: Map<String, String>, defs: List<ExtraFieldDef>): Map<String, String> =
+        now.filter { (name, value) -> defs.any { it.propName == name } && value != sent[name].orEmpty() }
+
     /** How a write went: the properties Notion refuses for good, and why it failed, if it did. */
     data class WriteOutcome(val refused: Set<String>, val error: Throwable?)
 

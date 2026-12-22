@@ -367,6 +367,19 @@ internal fun dateStartOf(properties: JsonObject, dateProp: String): String? {
     return properties.objOrNull(dateProp)?.objOrNull("date")?.stringOrNull("start")
 }
 
+/** The entry's times and status as Notion has them now; null where there is none. */
+data class EntryState(val start: String?, val end: String?, val status: String?)
+
+/** [EntryState] from a page's `properties`. Plain, so it is unit tested. */
+internal fun entryStateOf(properties: JsonObject, propertyMap: PropertyMap): EntryState {
+    val status = properties.objOrNull(propertyMap.timeEntryStatusProp)
+    return EntryState(
+        start = dateStartOf(properties, propertyMap.timeEntryDateProp),
+        end = properties.objOrNull(propertyMap.timeEntryDateProp)?.objOrNull("date")?.stringOrNull("end"),
+        status = (status?.objOrNull("status") ?: status?.objOrNull("select"))?.stringOrNull("name"),
+    )
+}
+
 /** The user a sign-in belongs to, from Notion's /users/me answer. Plain, so it is unit tested. */
 internal fun ownerUserId(me: JsonObject): String? {
     val owner = me.objOrNull("bot")?.objOrNull("owner") ?: return null

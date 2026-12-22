@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fallbackDescription, isFallbackDescription, formatDateStr, addDays } from './format.js';
+import { fallbackDescription, isFallbackDescription, formatDateStr, addDays, nearestTime } from './format.js';
 
 const jun11 = new Date(2026, 5, 11, 14, 30);
 
@@ -46,4 +46,18 @@ test('addDays keeps the clock time across days, months and a change of the clock
   const original = new Date(2026, 5, 11, 14, 30);
   addDays(original, 3);
   assert.equal(original.getDate(), 11);
+});
+
+test('a changed start lands on the day around midnight that is meant', () => {
+  const at = (day, hours, minutes) => new Date(2026, 5, day, hours, minutes);
+  const cases = [
+    // Same day, also far away: 21:30 of a timer that started at 9:00.
+    [at(11, 9, 0), '08:30', at(11, 8, 30)],
+    [at(11, 9, 0), '21:30', at(11, 21, 30)],
+    // Over midnight, both ways.
+    [at(11, 23, 50), '00:10', at(12, 0, 10)],
+    [at(12, 0, 10), '23:50', at(11, 23, 50)],
+    [at(11, 23, 50), '23:20', at(11, 23, 20)],
+  ];
+  for (const [start, typed, expected] of cases) assert.deepEqual(nearestTime(start, typed), expected, `${start} ${typed}`);
 });

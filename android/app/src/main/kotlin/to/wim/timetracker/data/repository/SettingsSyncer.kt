@@ -17,6 +17,8 @@ data class SyncState(
     val lastSyncedUpdatedAt: String?,
     /** That copy itself, to tell who changed what since. Null when unknown. */
     val synced: SyncPayload?,
+    /** What was uploaded without an answer so far (the connection dropped, the app was ended). */
+    val sent: SyncPayload? = null,
 )
 
 /** Where the synced settings are kept. SettingsRepository implements it; tests use a fake. */
@@ -36,6 +38,9 @@ interface SyncStore {
      * it still counts as not sent.
      */
     suspend fun markPushed(seen: SyncState, pushed: SyncPayload)
+
+    /** Keeps [sent] until its answer is in ([applySynced] and [markPushed] forget it); null: it was refused. */
+    suspend fun markSending(sent: SyncPayload?)
 
     /** Turns sync off and forgets what the server had. */
     suspend fun stopSyncing()
@@ -81,6 +86,7 @@ class SettingsSyncer(
         store.removeOldSyncPage()
         if (!store.isSyncEnabled()) return
         var remote = syncApi.get()
+        takeUnansweredPush(remote)
         // Again when a merge leaves something to push, a setting changed meanwhile, or another
         // device was faster with a push.
         repeat(MAX_ROUNDS) {
@@ -107,7 +113,8 @@ class SettingsSyncer(
                 }
                 SyncDecision.Merge -> {
                     val theirs = remote!!
-                    val merged = SyncMerge.merge(state.synced, state.settings, theirs)
+                    val base = state.synced.takeUnless { SyncDecision.startedAgain(state.lastSyncedUpdatedAt, theirs.updatedAt) }
+                    val merged = SyncMerge.merge(base, state.settings, theirs, state.sent.takeIf { base != null })
                     // Nothing of this phone's own left over: it is simply in step.
                     val updatedAt =
                         if (SyncMerge.sameSettings(merged, theirs)) theirs.updatedAt
@@ -121,16 +128,31 @@ class SettingsSyncer(
                     val known = state.settingsUpdatedAt
                     val usable = known != null && !SyncStamp.isFarAhead(known, nowMs()) && (base == null || base < known)
                     val pushed = state.settings.copy(updatedAt = if (usable) known!! else SyncStamp.next(nowMs(), base))
+                    store.markSending(pushed)
                     val result = syncApi.put(pushed, base)
                     if (result.accepted) {
                         // The server dates it itself when this phone's clock is wrong.
                         store.markPushed(state, pushed.copy(updatedAt = result.payload?.updatedAt ?: pushed.updatedAt))
                         return
                     }
+                    store.markSending(null)
                     remote = result.payload ?: return
                 }
             }
         }
+    }
+
+    /**
+     * The answer to an earlier push never came. When the server has exactly what was sent, this
+     * phone was in step with it: what was changed here since is a change to that. Compared with the
+     * copy from before it, something deleted here since the push looked like something new from
+     * another device, and came back.
+     */
+    private suspend fun takeUnansweredPush(remote: SyncPayload?) {
+        val state = store.syncState()
+        val sent = state.sent ?: return
+        if (remote == null) return store.markSending(null)
+        if (SyncMerge.sameSettings(remote, sent)) store.markPushed(state.copy(settingsUpdatedAt = sent.updatedAt), remote)
     }
 
     private companion object {

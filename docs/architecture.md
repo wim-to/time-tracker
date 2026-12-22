@@ -142,7 +142,9 @@ Requests: [api.md](api.md#5-sign-in-server).
   previous account close. Its first sync then takes its own settings from the server
   and uploads nothing of the previous account. The store drops everything it held of the
   previous account at once (`switchedAccount` in `useStore.js`) and ignores answers to requests
-  that were still under way. Theme, language, formats and window options are the PC's and stay.
+  that were still under way. Theme, language, formats and the two entry actions are synced, so they
+  go along with the account; an account that is new on this PC starts with the ones in use. Window
+  options are the PC's and stay.
   If Notion can't be asked, the sign-in fails and can be tried again. An install from before
   this existed records the account at the first start with a sign-in.
 - **A request belongs to its sign-in (Windows).** A call that is still under way when the user
@@ -185,6 +187,17 @@ server copy and applies one rule, shared by `src/lib/syncDecision.js` and `SyncD
 
 A push says which server copy it was made on (`base`). If another device was faster, the server
 refuses with its own copy (409) and the app merges and tries again, at most four rounds per sync.
+
+Details both apps share:
+- A workspace's name, color, rounding and "description required" are merged one by one; its database,
+  property names and extra fields go together. A new order is kept from the side that really moved
+  something; adding or deleting an item is not a new order.
+- What is uploaded is kept (`sentSettings`, Android `sent_settings`) until its answer is in. When the
+  answer got lost, the next sync sees that the server has it. What the server still has exactly as it
+  was sent is not another device's change, so something deleted here since doesn't come back.
+- A server copy with an older date than the one this device was in step with is another copy: it was
+  deleted, and a device that had been away put its own there. The two are merged without a common
+  copy, so nothing on this device is removed.
 Versions up to 1.12 don't send `base`; for them the newest push still wins. A change is always dated
 later than what it was made on, also on a device whose clock runs behind. A push on the current
 copy is taken whatever the device's clock says: if its date is too far ahead or not later than the
@@ -245,6 +258,7 @@ repeated after a server error: Notion may already have made it.
 - **Single store / MVVM.** Zustand on Windows and ViewModel + `StateFlow` on Android hold all logic; views are declarative.
 - **Repository + cache (Android).** `NotionRepository` hides the token and caches slow-changing metadata.
 - **Optimistic local state with Notion reconciliation.** UI updates immediately; the refresh loop corrects it from Notion.
+- **A stop never replaces an end time.** Before a stop or a new start time is written, both apps read the entry again. If it has an end time and no longer the running status, it was stopped elsewhere and is left as it is. A start time Notion doesn't have yet (`startUnsaved`) is the one a stop writes. Starts and stops of the running entry are written in turn.
 - **Schema migrations on read.** Older stored shapes (property maps, active timer, untitled presets) are migrated when loaded instead of with versioned migrations.
 
 ## Data storage
@@ -253,7 +267,7 @@ repeated after a server error: Notion may already have made it.
 |---|---|---|
 | Notion sign-in (tokens, workspace name) | electron-store, encrypted with `safeStorage` (Windows DPAPI, tied to the Windows user) | EncryptedSharedPreferences (AES-256). Falls back to recreating it, then to plain prefs if the keystore fails. Never backed up. |
 | Workspaces, presets, active timer, preferences | electron-store `config.json` | DataStore `notion_settings` (JSON strings for structured values). Backed up. |
-| Which Notion account the workspaces belong to, and the workspaces of accounts used earlier on this PC | electron-store `dataAccount`, `otherAccountsData` (never sent anywhere, not readable or writable by the UI) | not kept |
+| Which Notion account the workspaces belong to, and the settings of accounts used earlier on this device | electron-store `dataAccount`, `otherAccountsData` (never sent anywhere, not readable or writable by the UI) | DataStore `account_owner`, `other_accounts`. Backed up. |
 | Time entries | Notion | Notion |
 | Shared settings | Sync server (`worker/`), one copy per Notion user | same |
 | Push token for timer notifications | none | Firebase's own files; which token the server has in SharedPreferences `push_device`. Never backed up. On the server: the token per Notion user (`devices`). |
@@ -273,10 +287,13 @@ workspace ID and user ID (asked from Notion's `/users/me` right after sign-in, t
 sync server files settings under) are stored with them in `notion_settings` as `account_owner`.
 When a sign-in finishes, `AccountSwitch` compares the new account with that owner before the
 sign-in is stored: the same account keeps everything (signing in again after signing out, after
-an expired sign-in, or on a new phone with restored settings); a different one first removes that
-data, the running-timer notification, the launcher shortcuts and cached Notion data, and the
-timer screen forgets what it held. Theme, language, formats and the sync switch stay. Signing out
-alone removes nothing. If Notion can't say which user signed in, only the workspace is compared,
+an expired sign-in, or on a new phone with restored settings). For a different one the previous
+account's data, with its theme, language and formats, is set aside in `other_accounts`, and what
+the new account had on this phone before comes back, in one write (`OtherAccounts`, the same as
+`otherAccountsData` on Windows). An account whose user isn't known is not set aside and gets
+nothing back, because it could be a colleague in the same workspace. The running timer (Notion
+still has it), its notification and cached Notion data go, and the timer screen forgets what it
+held. The sync switch and dynamic color are the phone's. Signing out alone removes nothing. If Notion can't say which user signed in, only the workspace is compared,
 so settings are never thrown away on a guess. A phone that was signed in before this existed
 records its current sign-in as the owner at the next start. An expired sign-in also drops the
 phone's push address, so the previous account's timers stop arriving.

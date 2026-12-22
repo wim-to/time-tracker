@@ -47,16 +47,19 @@ interface AccountData {
 
     suspend fun setOwner(key: AccountKey)
 
-    /** Removes all of it. Preferences that say nothing about an account (theme, language) stay. */
-    suspend fun clear()
+    /**
+     * Makes [key] the owner: what is here is set aside for the account it belongs to, and what
+     * [key] had on this phone before comes back. One step, so it is never under the wrong account.
+     */
+    suspend fun switchTo(key: AccountKey)
 }
 
 object AccountSwitch {
     /**
      * Called with the account that just signed in, before its sign-in is stored. Data left by
-     * another account is removed, so it is never shown to, or synced into, the new one. The same
+     * another account is set aside, so it is never shown to, or synced into, the new one. The same
      * account signing in again (after signing out, an expired sign-in, or on a new phone with
-     * restored settings) keeps everything. Returns true when data was removed.
+     * restored settings) keeps everything. Returns true when the account changed.
      */
     suspend fun onSignIn(data: AccountData, signedIn: AccountKey?): Boolean {
         signedIn ?: return false
@@ -72,8 +75,7 @@ object AccountSwitch {
                 false
             }
             else -> {
-                data.clear()
-                data.setOwner(signedIn)
+                data.switchTo(signedIn)
                 true
             }
         }

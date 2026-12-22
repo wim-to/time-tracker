@@ -235,10 +235,11 @@ class TimerForegroundService : Service() {
 
                 // The start may have been changed on another device or in Notion: read it
                 // again, so the stop doesn't put the old one back (same as the Stop button).
-                val dateProp = propertyMap.timeEntryDateProp
-                val notionStart = if (dateProp.isBlank()) null else {
-                    runCatching { app.notionRepository.fetchEntryStart(pageId, dateProp) }.getOrNull()
+                val entry = if (propertyMap.timeEntryDateProp.isBlank()) null else {
+                    runCatching { app.notionRepository.fetchEntryState(pageId, propertyMap) }.getOrNull()
                 }
+                // A start changed on this phone that Notion never got is the right one.
+                val notionStart = if (stored?.startUnsaved == true) stored.rawStart else entry?.start
 
                 val rounding = roundingMinutes
                 val rawStartMs = StopStart.resolve(startMillis, notionStart)
@@ -254,6 +255,8 @@ class TimerForegroundService : Service() {
                 val endISO = toNotionDateTime(endMs)
 
                 val stopped = runCatching {
+                    // Stopped on another device or in Notion: the end time it got there stays.
+                    if (StopStart.alreadyStopped(entry, propertyMap.timeEntryStatusRunning)) return@runCatching
                     app.notionRepository.stopTimeEntry(
                         pageId = pageId,
                         startISO = startISO,

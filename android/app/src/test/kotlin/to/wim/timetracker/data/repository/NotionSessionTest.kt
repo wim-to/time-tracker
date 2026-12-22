@@ -106,10 +106,10 @@ class NotionSessionTest {
     }
 
     private class FakeAccountData(var owner: AccountKey? = null) : AccountData {
-        var cleared = 0
+        var switched = 0
 
-        /** Whether a sign-in was already stored when the data was removed. */
-        var signedInWhenCleared: Boolean? = null
+        /** Whether a sign-in was already stored when the data was switched. */
+        var signedInWhenSwitched: Boolean? = null
         var store: MemoryStore? = null
 
         override suspend fun owner() = owner
@@ -118,10 +118,10 @@ class NotionSessionTest {
             owner = key
         }
 
-        override suspend fun clear() {
-            cleared += 1
-            signedInWhenCleared = store?.session != null
-            owner = null
+        override suspend fun switchTo(key: AccountKey) {
+            switched += 1
+            signedInWhenSwitched = store?.session != null
+            owner = key
         }
     }
 
@@ -142,8 +142,8 @@ class NotionSessionTest {
         signIn(session)
 
         assertEquals(listOf("ntn-bob"), asked)
-        assertEquals(1, data.cleared)
-        assertEquals(false, data.signedInWhenCleared)
+        assertEquals(1, data.switched)
+        assertEquals(false, data.signedInWhenSwitched)
         assertEquals(AccountKey("w1", "bob"), data.owner)
         assertEquals(SessionEvent.SignedIn("Team", accountChanged = true), events.await())
     }
@@ -161,7 +161,7 @@ class NotionSessionTest {
         val events = async(start = CoroutineStart.UNDISPATCHED) { session.events.first() }
         signIn(session)
 
-        assertEquals(0, data.cleared)
+        assertEquals(0, data.switched)
         assertEquals(SessionEvent.SignedIn("Team"), events.await())
     }
 
@@ -174,15 +174,44 @@ class NotionSessionTest {
         val events = async(start = CoroutineStart.UNDISPATCHED) { session.events.first() }
         signIn(session)
         assertEquals(SessionEvent.SignInFailed("account_unknown"), events.await())
-        assertEquals(0, same.cleared)
+        assertEquals(0, same.switched)
         assertEquals(AccountKey("w1", "alice"), same.owner)
         assertNull(store.session)
 
         // Another workspace is another account for certain.
         val other = FakeAccountData(AccountKey("w1", "alice"))
         signIn(NotionSession(MemoryStore(), FakeApi(onExchange = { _, _, _ -> AuthResult.Success(TokenResult("a", "r", "Other", "w2")) }), other, userIdOf = failing))
-        assertEquals(1, other.cleared)
+        assertEquals(1, other.switched)
         assertEquals(AccountKey("w2", null), other.owner)
+    }
+
+    @Test
+    fun `an owner looked up while someone else signs in is not written over theirs`() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val data = FakeAccountData(AccountKey("w1", null))
+        val api = FakeApi(onExchange = { _, _, _ -> AuthResult.Success(TokenResult("bob", "nrt_bob", "Other", "w2")) })
+        var asked = 0
+        val session = NotionSession(MemoryStore(signedIn), api, data) { token ->
+            // The first question, about the old sign-in, is still waiting when the second person signs in.
+            if (token == "old" && asked++ == 0) gate.await()
+            if (token == "old") "alice" else "bob"
+        }
+        val claiming = async(start = CoroutineStart.UNDISPATCHED) { session.claimAccountData() }
+        signIn(session)
+        assertEquals(AccountKey("w2", "bob"), data.owner)
+        gate.complete(Unit)
+        claiming.await()
+        assertEquals(AccountKey("w2", "bob"), data.owner)
+    }
+
+    @Test
+    fun `a colleague signing in on top of a sign-in without a known user gets another account`() = runBlocking {
+        val data = FakeAccountData(AccountKey("w1", null))
+        val api = FakeApi(onExchange = { _, _, _ -> AuthResult.Success(TokenResult("bob", "nrt_bob", "Team", "w1")) })
+        val session = NotionSession(MemoryStore(signedIn), api, data) { token -> if (token == "old") "alice" else "bob" }
+        signIn(session)
+        assertEquals(1, data.switched)
+        assertEquals(AccountKey("w1", "bob"), data.owner)
     }
 
     @Test
