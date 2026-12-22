@@ -171,3 +171,14 @@ test('synced settings deleted, then a new device that only picked a theme: the o
   await fresh.sync();
   assert.deepEqual(fresh.ws().map((w) => w.id), ['work']);
 });
+test('the answer to an upload is lost and the server dated it like a change made here since: that change still goes out', async () => {
+  const server = makeServer(); const pc = await makeDevice(server);
+  await pc.do((s) => s.addWorkspace(ws('shared'))); await pc.sync();
+  await pc.do((s) => s.setTheme('dark'));
+  pc.lose = true; await pc.sync(); pc.lose = false;
+  await pc.do((s) => s.setTheme('light'));
+  const stored = (await server.op('GET')).data.payload;
+  pc.store.setState({ settingsUpdatedAt: stored.updatedAt, sentSettings: { ...stored, updatedAt: '2020-01-01T00:00:00.000Z' } });
+  await pc.sync();
+  assert.equal((await server.op('GET')).data.payload.theme, 'light');
+});

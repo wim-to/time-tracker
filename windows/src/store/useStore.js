@@ -140,6 +140,9 @@ const emptyAccountState = () => ({
   extraFieldDefs: [],
   extrasLoading: false,
   extrasMissing: 0,
+  extrasFailed: false,
+  extrasIncomplete: false,
+  extrasUnreadFor: null,
   extraValues: {},
   timer: { ...idleTimer },
   runningTimers: [],
@@ -164,6 +167,9 @@ let changeSyncTimer = null;
 
 // Writes of the running entry's details go out one at a time, so an earlier value never lands last.
 let detailsSave = Promise.resolve();
+// Goes up when such a write is asked for and when it is done, so a read of the entry that overlapped
+// one is recognised: it can hold the values from before it.
+let detailsChanges = 0;
 // Every write of an entry's start or end goes through this one queue, whichever button asked for
 // it: a start is written with an empty end time and would otherwise take away an end written at the
 // same moment. A job gets the entry it is for at the click and finishes for that entry, also when
@@ -229,12 +235,18 @@ export function stopBlockedReason({ descriptionRequired, description, extraField
  * The input definitions for a workspace's extra properties: the live Notion type of each
  * configured property plus the options it can be set to. Used by the timer form and the
  * preset editor. `missing` counts configured fields the app can't show (lib/schema.js).
- * Throws when Notion can't be reached.
+ * Throws when the database can't be read. When only the options of a field can't, that field has
+ * none and `optionsError` says why: the entry can still be started and stopped.
  */
 export async function fetchExtraFieldDefs(workspace) {
   if (!(workspace?.extraProps?.length)) return { defs: [], missing: 0 };
   const schema = await api.getDatabaseSchema(workspace.timeEntriesDbId);
   let users = null;
+  let optionsError = null;
+  const options = (load) => load().catch((err) => {
+    optionsError = err;
+    return [];
+  });
   const defs = [];
   for (const { propName: name, required } of workspace.extraProps) {
     const prop = schema?.[name];
@@ -243,14 +255,14 @@ export async function fetchExtraFieldDefs(workspace) {
     if (prop.type === 'select' || prop.type === 'multi_select' || prop.type === 'status') {
       def.options = (prop[prop.type]?.options ?? []).map((o) => ({ name: o.name }));
     } else if (prop.type === 'people') {
-      users = users ?? (await api.listUsers());
+      users = users ?? (await options(() => api.listUsers()));
       def.options = users;
     } else if (prop.type === 'relation' && prop.relation?.database_id) {
-      def.options = await api.fetchDatabasePages(prop.relation.database_id);
+      def.options = await options(() => api.fetchDatabasePages(prop.relation.database_id));
     }
     defs.push(def);
   }
-  return { defs, missing: countMissingExtraProps(workspace.extraProps, schema, WRITABLE_EXTRA_TYPES) };
+  return { defs, missing: countMissingExtraProps(workspace.extraProps, schema, WRITABLE_EXTRA_TYPES), optionsError };
 }
 
 export const useStore = create((set, get) => ({
@@ -459,24 +471,20 @@ export const useStore = create((set, get) => ({
       set({ view: 'settings' });
     }
 
-    const epoch = accountEpoch;
     if (activeTimer && activeTimer.notionPageId) {
       set({ description: activeTimer.description || '', view: 'timer' });
-      if (activeTimer.workspaceId) {
-        await get().selectWorkspace(activeTimer.workspaceId, activeTimer);
-      }
-      // Another Notion account signed in meanwhile: this is not its timer.
-      if (epoch === accountEpoch) {
-        if (activeTimer.workspaceId) set({ selectedProjectId: activeTimer.projectId || null });
-        get().beginTicking({
-          pageId: activeTimer.notionPageId,
-          roundedStart: new Date(activeTimer.roundedStart),
-          startISO: activeTimer.roundedStart,
-          rawStart: new Date(activeTimer.rawStart || activeTimer.roundedStart),
-          propertyMap: activeTimer.propertyMap,
-          startUnsaved: activeTimer.startUnsaved === true,
-        });
-      }
+      // The timer first and its form's fields after it: until it runs, a preset would start a second one.
+      const fields = activeTimer.workspaceId ? get().selectWorkspace(activeTimer.workspaceId, activeTimer) : null;
+      get().beginTicking({
+        pageId: activeTimer.notionPageId,
+        workspaceId: activeTimer.workspaceId || null,
+        roundedStart: new Date(activeTimer.roundedStart),
+        startISO: activeTimer.roundedStart,
+        rawStart: new Date(activeTimer.rawStart || activeTimer.roundedStart),
+        propertyMap: activeTimer.propertyMap,
+        startUnsaved: activeTimer.startUnsaved === true,
+      });
+      await fields;
     } else if (lastUsedWorkspaceId) {
       const exists = workspaces.some((w) => w.id === lastUsedWorkspaceId);
       if (exists) get().selectWorkspace(lastUsedWorkspaceId);
@@ -623,17 +631,17 @@ export const useStore = create((set, get) => ({
   addWorkspace: (workspace) => get()._saveWorkspaces([...get().workspaces, workspace]),
 
   /**
-   * Saves a workspace edited in its dialog. That holds the workspace as it was when it opened, and
-   * presets aren't edited there: they stay as they are now, or one that a sync brought in from the
-   * phone meanwhile would be gone. Removed on another device meanwhile: the edit keeps it, as in
+   * Saves a workspace edited in its dialog. `opened` is that workspace as it was when the dialog
+   * opened: what a sync brought in meanwhile and wasn't changed in the dialog stays, by the same
+   * rules as a merge of two devices. Removed on another device meanwhile: the edit keeps it, as in
    * a merge. Same as Android.
    */
-  updateWorkspace: async (updatedWorkspace) => {
+  updateWorkspace: async (updatedWorkspace, opened) => {
     const { workspaces } = get();
     const known = workspaces.some((w) => w.id === updatedWorkspace.id);
     await get()._saveWorkspaces(
       known
-        ? workspaces.map((w) => (w.id === updatedWorkspace.id ? { ...w, ...updatedWorkspace, presets: w.presets || [] } : w))
+        ? workspaces.map((w) => (w.id === updatedWorkspace.id ? mergeEditedWorkspace(opened, updatedWorkspace, w) : w))
         : [...workspaces, updatedWorkspace]
     );
     if (get().selectedWorkspaceId === updatedWorkspace.id) {
@@ -737,32 +745,56 @@ export const useStore = create((set, get) => ({
       extraValues,
       extrasLoading: !!workspace && (workspace.extraProps?.length ?? 0) > 0,
       extrasMissing: 0,
+      extrasFailed: false,
+      extrasIncomplete: false,
+      extrasUnreadFor: null,
     });
     api.saveSettings({ lastUsedWorkspaceId: workspaceId });
     if (!workspace) return;
-    const promise = get().loadExtraFields(workspace, active);
+    const promise = get().loadExtraFields(workspace);
     extrasLoadPromise = promise;
     await promise;
   },
 
-  loadExtraFields: async (workspace, active = null) => {
+  /**
+   * Loads the inputs for the workspace's extra fields. When that fails `extrasFailed` says so:
+   * "no fields" and "fields unknown" are not the same, and an entry started or stopped without
+   * knowing them would lack its values (extraFieldsReady). `quiet` for a retry nobody asked for.
+   */
+  loadExtraFields: async (workspace, { quiet = false } = {}) => {
     if (!(workspace.extraProps?.length)) return;
     const epoch = accountEpoch;
     try {
-      const { defs, missing } = await fetchExtraFieldDefs(workspace);
+      const { defs, missing, optionsError } = await fetchExtraFieldDefs(workspace);
       if (epoch !== accountEpoch || get().selectedWorkspaceId !== workspace.id) return;
-      const extraValues = { ...active?.extraValues };
+      // What is in the form by now: values can have been read or typed since the load began.
+      const extraValues = { ...get().extraValues };
       for (const def of defs) {
         if (extraValues[def.name] === undefined) {
           extraValues[def.name] = emptyValueFor(def.type);
         }
       }
-      set({ extraFieldDefs: defs, extraValues, extrasLoading: false, extrasMissing: missing });
+      set({ extraFieldDefs: defs, extraValues, extrasLoading: false, extrasMissing: missing, extrasFailed: false, extrasIncomplete: !!optionsError });
+      if (optionsError && !quiet) {
+        get().addToast({ type: 'error', message: `${t('errorLoadingExtras')}: ${errorMessage(optionsError)}` });
+      }
     } catch (err) {
       if (epoch !== accountEpoch || get().selectedWorkspaceId !== workspace.id) return;
-      set({ extrasLoading: false });
-      get().addToast({ type: 'error', message: `${t('errorLoadingExtras')}: ${errorMessage(err)}` });
+      set({ extrasLoading: false, extrasFailed: true });
+      if (!quiet) get().addToast({ type: 'error', message: `${t('errorLoadingExtras')}: ${errorMessage(err)}` });
     }
+  },
+
+  /** Loads the extra fields again when that failed before, for instance when the app started offline. */
+  _retryExtraFields: async ({ quiet = false } = {}) => {
+    const { extrasLoading, extrasFailed, extrasIncomplete, selectedWorkspaceId, workspaces } = get();
+    if (extrasLoading || !(extrasFailed || extrasIncomplete)) return;
+    const workspace = workspaces.find((w) => w.id === selectedWorkspaceId);
+    if (!workspace) return;
+    set({ extrasLoading: extrasFailed });
+    const promise = get().loadExtraFields(workspace, { quiet });
+    extrasLoadPromise = promise;
+    await promise;
   },
 
   // ---- Timer ----
@@ -782,8 +814,13 @@ export const useStore = create((set, get) => ({
     // entry "play") waits for them; otherwise every extra value is silently
     // dropped from the new entry.
     const epoch = accountEpoch;
-    await waitForExtraFields(get);
+    const ready = await extraFieldsReady(get);
     if (epoch !== accountEpoch) return false;
+    // Without the fields the entry would silently lack its values (a message says what is wrong).
+    if (!ready) {
+      set({ isStarting: false });
+      return false;
+    }
     const state = get();
 
     const workspace = state.workspaces.find((w) => w.id === state.selectedWorkspaceId);
@@ -856,6 +893,7 @@ export const useStore = create((set, get) => ({
     });
     get().beginTicking({
       pageId,
+      workspaceId: workspace.id,
       roundedStart: rawStart,
       startISO,
       rawStart,
@@ -916,8 +954,10 @@ export const useStore = create((set, get) => ({
       }
       // A field load still in flight would reset extraValues when it lands,
       // wiping the preset's values merged in below.
-      await waitForExtraFields(get);
+      // And without knowing the fields its values can't be written.
+      const ready = await extraFieldsReady(get);
       if (stale()) return;
+      if (!ready) return false;
       // Another workspace was picked while the fields were loading (or this one is gone): the preset isn't for that one.
       if (get().selectedWorkspaceId !== workspaceId) return false;
       set({ description: preset.pageTitle || '', selectedProjectId: null });
@@ -945,8 +985,9 @@ export const useStore = create((set, get) => ({
       if (get().selectedWorkspaceId !== entry.workspaceId) {
         await get().selectWorkspace(entry.workspaceId);
       }
-      await waitForExtraFields(get);
+      const ready = await extraFieldsReady(get);
       if (stale()) return;
+      if (!ready) return false;
       if (get().selectedWorkspaceId !== entry.workspaceId) return false;
       set({ selectedProjectId: null });
 
@@ -1008,7 +1049,8 @@ export const useStore = create((set, get) => ({
     });
   },
 
-  beginTicking: ({ pageId, roundedStart, startISO, rawStart, propertyMap, startUnsaved = false }) => {
+  /** Shows a running entry's clock. `workspaceId` is the entry's own, whatever the form shows. */
+  beginTicking: ({ pageId, workspaceId, roundedStart, startISO, rawStart, propertyMap, startUnsaved = false }) => {
     // Starting/restoring a timer replaces the existing ticker. This is also a
     // safety net for callers switching directly between running entries.
     const previousInterval = get().timer.tickInterval;
@@ -1033,10 +1075,10 @@ export const useStore = create((set, get) => ({
         startUnsaved,
         elapsedSeconds: Math.floor((Date.now() - rawStart.getTime()) / 1000),
         tickInterval,
-        workspaceId: get().selectedWorkspaceId,
+        workspaceId,
       },
     });
-    const ws = get().workspaces.find((w) => w.id === get().selectedWorkspaceId);
+    const ws = get().workspaces.find((w) => w.id === workspaceId);
     api.setTimerRunning(true, ws?.color?.trim() || null);
   },
 
@@ -1127,11 +1169,14 @@ export const useStore = create((set, get) => ({
     const { timer, isStopping } = get();
     if (!timer.running) return true;
     if (isStopping) return false;
-    // Checked before saving, so a refused stop writes nothing.
-    if (!get().checkRequiredBeforeStop()) return false;
     const epoch = accountEpoch;
     const pickedEnd = manualEnd ?? pendingEditsReader?.()?.end ?? null;
     const clickedAt = new Date();
+    if (!(await requiredFieldsKnown(set, get)) || epoch !== accountEpoch) return false;
+    // Stopped or replaced while the fields were being read.
+    if (get().timer.notionPageId !== timer.notionPageId) return !get().timer.running;
+    // Checked before saving, so a refused stop writes nothing.
+    if (!get().checkRequiredBeforeStop()) return false;
     // Until this is done no other timer can be put on screen (loadRunningTimer).
     set({ isStopping: true });
     try {
@@ -1342,18 +1387,19 @@ export const useStore = create((set, get) => ({
 
   loadRunningTimer: async (rt) => {
     const state = get();
-    // The timer on screen is being stopped: that is finished first.
-    if (state.isStopping) return;
+    // The timer on screen is being stopped, or a new one is being started: that is finished first.
+    if (state.isStopping || state.isStarting || state.preparingStart) return;
     // What was typed for the timer now on screen still goes to that entry.
     if (state.timer.running && state.timer.notionPageId !== rt.pageId) pendingEditsSender?.();
-    // Only switch workspace when actually needed; this avoids resetting extraFieldDefs/extraValues
-    const epoch = accountEpoch;
+    // The form, its workspace and the clock change together, before anything is waited for: with a
+    // wait in between, a second click showed one entry under the other one's workspace.
+    let fields = null;
     if (state.selectedWorkspaceId !== rt.workspaceId) {
-      await get().selectWorkspace(rt.workspaceId);
+      fields = get().selectWorkspace(rt.workspaceId);
+    } else if (state.timer.notionPageId !== rt.pageId) {
+      // The other entry's values must not stand in for this one's when those can't be read.
+      set({ selectedProjectId: null, extraValues: emptyExtraValues(state.extraFieldDefs) });
     }
-    // Another Notion account signed in meanwhile: this timer is not one of its own.
-    // Or a timer was started, stopped or picked meanwhile: that choice stands.
-    if (epoch !== accountEpoch || get().isStarting || get().preparingStart || get().isStopping || get().timer.notionPageId !== state.timer.notionPageId) return;
 
     // A title this app generated for an empty description reads back as an
     // empty description, so the input is never pre-filled with a date.
@@ -1380,10 +1426,14 @@ export const useStore = create((set, get) => ({
 
     // Only update description; leave runningTimers untouched so the list stays stable.
     // The active/inactive styling is derived from timer.notionPageId, not the list order.
-    set({ description });
+    set({
+      description,
+      ...(state.timer.notionPageId !== rt.pageId && { extrasUnreadFor: rt.pageId }),
+    });
 
     get().beginTicking({
       pageId: rt.pageId,
+      workspaceId: rt.workspaceId,
       roundedStart: parseNotionDate(startISO),
       startISO,
       rawStart: parseNotionDate(startISO),
@@ -1391,6 +1441,9 @@ export const useStore = create((set, get) => ({
       startUnsaved: !!unsaved,
     });
 
+    await fields;
+    // Another timer (or another Notion account's) is on screen by now: that one reads its own.
+    if (get().timer.notionPageId !== rt.pageId) return;
     // The running-timers list only carries title/start/url, so fetch the page's
     // full properties to restore its connected project and extra field values.
     await get().refreshActiveTimerFieldsFromNotion(rt.pageId, rt.workspaceId, rt.propertyMap);
@@ -1409,6 +1462,7 @@ export const useStore = create((set, get) => ({
     if (!workspace) return;
     const epoch = accountEpoch;
     const startBefore = get().timer.startISO;
+    const detailsBefore = detailsChanges;
     try {
       const props = await api.getPageProperties(pageId);
       if (epoch !== accountEpoch || get().timer.notionPageId !== pageId) return;
@@ -1442,8 +1496,11 @@ export const useStore = create((set, get) => ({
 
       // Or another workspace's form is being loaded for the timer picked next.
       if (epoch !== accountEpoch || get().timer.notionPageId !== pageId || get().selectedWorkspaceId !== workspaceId) return;
+      // An edit was saved while this was being read: these can be the values from before it. That
+      // save is followed by a new read.
+      if (detailsBefore !== detailsChanges) return;
       const extraValues = fetched ?? get().extraValues;
-      set({ selectedProjectId: projectId, extraValues });
+      set({ selectedProjectId: projectId, extraValues, ...(fetched && { extrasUnreadFor: null }) });
       saveActiveTimer(get, projectName);
     } catch {
       // Keep whatever values were already loaded on failure; the timer itself
@@ -1508,6 +1565,7 @@ export const useStore = create((set, get) => ({
     if (s.notionAccount && s.syncEnabled) {
       get().syncNow();
     }
+    get()._retryExtraFields({ quiet: true });
     get().loadRunningTimers();
     get().loadRecentEntries();
   },
@@ -1650,7 +1708,14 @@ export const useStore = create((set, get) => ({
   updateTimerDetails: (description, extraEdits = {}) => {
     const asked = get();
     if (!asked.timer.running) return Promise.resolve(false);
-    const run = detailsSave.then(() => writeTimerDetails(set, get, asked, description, extraEdits));
+    detailsChanges += 1;
+    const run = detailsSave.then(async () => {
+      try {
+        return await writeTimerDetails(set, get, asked, description, extraEdits);
+      } finally {
+        detailsChanges += 1;
+      }
+    });
     detailsSave = run.catch(() => {});
     return run;
   },
@@ -1701,8 +1766,28 @@ function showIdle(set, get) {
     timer: { ...idleTimer },
     description: '',
     selectedProjectId: null,
-    extraValues: Object.fromEntries(extraFieldDefs.map((def) => [def.name, emptyValueFor(def.type)])),
+    extraValues: emptyExtraValues(extraFieldDefs),
+    extrasUnreadFor: null,
   });
+}
+
+/** An empty form for these fields. */
+const emptyExtraValues = (defs) => Object.fromEntries(defs.map((def) => [def.name, emptyValueFor(def.type)]));
+
+/**
+ * What a workspace becomes when its dialog is saved. `opened`: as it was when the dialog opened,
+ * `edited`: as it is in the dialog, `stored`: as it is now, with what a sync brought in meanwhile.
+ * Presets aren't edited in the dialog. The same rules as a merge of two devices (mergeSettings),
+ * where the dialog is the newer side.
+ */
+function mergeEditedWorkspace(opened, edited, stored) {
+  if (!opened) return { ...stored, ...edited, presets: stored.presets || [] };
+  const [workspace] = mergeSettings(
+    { workspaces: [opened] },
+    { updatedAt: '1', workspaces: [{ ...edited, presets: opened.presets || [] }] },
+    { updatedAt: '0', workspaces: [stored] },
+  ).workspaces;
+  return workspace;
 }
 
 /** An entry has its end: it no longer shows as running, on screen or in the list. */
@@ -1866,7 +1951,7 @@ async function writeTimerDetails(set, get, asked, description, extraEdits) {
   if (!refused.length) return true;
   // The database changed in Notion: a field that is gone must not stay required on screen.
   const workspace = get().workspaces.find((w) => w.id === current.workspaceId);
-  if (workspace) await get().loadExtraFields(workspace, { extraValues });
+  if (workspace) await get().loadExtraFields(workspace);
   return false;
 }
 
@@ -1896,6 +1981,42 @@ async function writeAccepted(pageId, properties) {
 async function waitForExtraFields(get) {
   if (get().extrasLoading && extrasLoadPromise) {
     await extrasLoadPromise.catch(() => {});
+  }
+}
+
+/**
+ * Waits for the form's extra fields and loads them again when that failed before. Resolves false,
+ * after a message, when they still can't be loaded: nothing that depends on them may go on then.
+ */
+async function extraFieldsReady(get) {
+  await waitForExtraFields(get);
+  if (get().extrasFailed) await get()._retryExtraFields();
+  await waitForExtraFields(get);
+  return !get().extrasFailed;
+}
+
+/**
+ * Whether the running entry's required fields can be checked. Fields that couldn't be loaded, or
+ * values that couldn't be read, look like "nothing required" or "empty", so they are read again
+ * first. False, after a message, when that fails: the entry keeps running. Same as Android.
+ */
+async function requiredFieldsKnown(set, get) {
+  const { timer, workspaces } = get();
+  const workspace = workspaces.find((w) => w.id === timer.workspaceId);
+  if (!workspace?.extraProps?.some((prop) => prop.required)) return true;
+  const isKnown = () => !get().extrasLoading && !get().extrasFailed && get().extrasUnreadFor !== timer.notionPageId;
+  if (isKnown()) return true;
+  const epoch = accountEpoch;
+  set({ isStopping: true });
+  try {
+    if (!(await extraFieldsReady(get))) return false;
+    if (epoch !== accountEpoch || get().extrasUnreadFor !== timer.notionPageId) return true;
+    await get().refreshActiveTimerFieldsFromNotion(timer.notionPageId, timer.workspaceId, timer.propertyMap);
+    if (epoch !== accountEpoch || get().extrasUnreadFor !== timer.notionPageId) return true;
+    get().addToast({ type: 'error', message: t('errorLoadingExtras') });
+    return false;
+  } finally {
+    if (epoch === accountEpoch) set({ isStopping: false });
   }
 }
 
@@ -1948,7 +2069,10 @@ function takeUnansweredPush(set, get, remote) {
     patch.lastSyncedUpdatedAt = remote.updatedAt;
     patch.syncedSettings = normalizePayload(remote);
     // Nothing changed since. The server can have given it another date.
-    if (get().settingsUpdatedAt === sent.updatedAt) patch.settingsUpdatedAt = remote.updatedAt;
+    const { settingsUpdatedAt } = get();
+    if (settingsUpdatedAt === sent.updatedAt) patch.settingsUpdatedAt = remote.updatedAt;
+    // Changed since, but the server's date isn't older: with that date the change would never be sent.
+    else if (settingsUpdatedAt && settingsUpdatedAt <= remote.updatedAt) patch.settingsUpdatedAt = nextStamp(Date.now(), remote.updatedAt);
   }
   set(patch);
   api.saveSettings(patch);
@@ -1988,8 +2112,8 @@ function applySyncPayload(set, get, payload, remote) {
   if (was && !is && !before.timer.running) {
     set({ selectedWorkspaceId: null, selectedProjectId: null, extraFieldDefs: [], extraValues: {}, extrasMissing: 0 });
   } else if (was && is && JSON.stringify([was.timeEntriesDbId, was.extraProps]) !== JSON.stringify([is.timeEntriesDbId, is.extraProps])) {
-    if (!is.extraProps.length) set({ extraFieldDefs: [], extrasMissing: 0 });
-    get().loadExtraFields(is, { extraValues: before.extraValues });
+    if (!is.extraProps.length) set({ extraFieldDefs: [], extrasMissing: 0, extrasFailed: false, extrasIncomplete: false });
+    get().loadExtraFields(is);
   }
   // The first workspaces on this device: there is something to load now.
   if (!before.workspaces.length && patch.workspaces.length) {

@@ -15,6 +15,13 @@ object StopRequirements {
     /** A required extra field is empty. */
     const val FIELDS = "required_fields_before_stopping"
 
+    /**
+     * True while a required field of [workspace] was never read for this entry: it has no value at
+     * all, not even an empty one. "Not known" is not "not filled in".
+     */
+    fun valuesUnread(workspace: Workspace, extraValues: Map<String, String>): Boolean =
+        workspace.timeEntriesDbId.isNotBlank() && workspace.extraProps.any { it.required && it.propName !in extraValues }
+
     /** The reason the entry may not be stopped yet, or null when it may. */
     fun blockedReason(
         descriptionRequired: Boolean,

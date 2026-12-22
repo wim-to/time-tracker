@@ -1,5 +1,7 @@
 package to.wim.timetracker.data.repository
 
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -65,5 +67,13 @@ class StopRequirementsTest {
     @Test
     fun `a timer whose workspace is gone can be stopped`() {
         assertNull(StopRequirements.blockedReason(timer("", emptyMap()), emptyList()))
+    }
+
+    @Test
+    fun `a required field that was never read is not the same as an empty one`() {
+        val workspace = Workspace(id = "w", name = "Work", timeEntriesDbId = "db", extraProps = listOf(ExtraProp(propName = "Client", required = true), ExtraProp(propName = "Tag")))
+        assertTrue(StopRequirements.valuesUnread(workspace, emptyMap()))
+        assertFalse(StopRequirements.valuesUnread(workspace, mapOf("Client" to "")))
+        assertFalse(StopRequirements.valuesUnread(workspace.copy(extraProps = workspace.extraProps.drop(1)), emptyMap()))
     }
 }

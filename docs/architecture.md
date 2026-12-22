@@ -66,7 +66,7 @@ The two codebases share no code. They agree on Notion page shapes and the sync p
 ### Start a timer
 
 1. The user picks a workspace and types a description, or clicks a preset, a recent entry's ▶, a tray item or a launcher shortcut.
-2. The client waits until the workspace's extra field definitions have loaded. Otherwise extra values from a preset would be silently dropped.
+2. The client waits until the workspace's extra field definitions have loaded, and loads them again when that failed before. Still not loaded: nothing is started. Otherwise extra values from a preset would be silently dropped.
 3. If a timer already runs, the user confirms **Stop & start new**.
 4. `POST /pages` creates the entry. The description becomes the title (empty → the date in the chosen format), the date gets the start, the status is *running*, plus the relation and extra fields.
 5. The start time is the exact current time. Rounding applies at stop: if the workspace rounds, both start and end are rounded to the nearest N minutes, and the duration is at least N minutes.
@@ -80,7 +80,7 @@ The two codebases share no code. They agree on Notion page shapes and the sync p
 
 ### Stop
 
-1. The required description and extra fields are checked. While one is empty the entry keeps running and a message says what to fill in. Every way of stopping asks the same rule: `stopBlockedReason` in `windows/src/store/useStore.js` (Stop, the tray, "Stop and start new") and `data/repository/StopRequirements.kt` (Stop, "Stop and start new", the notification). On Android the notification's **Stop** then opens the app on the running timer instead of stopping: `TimerForegroundService` reads the stored timer and workspace, and gives the button an activity intent while something is missing (a service started from a notification button may not open a screen on Android 12 and later). The app reads the entry from Notion again (the stored copy of a timer started on Windows has no extra fields), shows the message, or stops when nothing is missing after all.
+1. The required description and extra fields are checked. If the fields, or this entry's values, were never read, they are read first; when that fails the entry keeps running (`requiredFieldsKnown` in both apps). While one is empty the entry keeps running and a message says what to fill in. Every way of stopping asks the same rule: `stopBlockedReason` in `windows/src/store/useStore.js` (Stop, the tray, "Stop and start new") and `data/repository/StopRequirements.kt` (Stop, "Stop and start new", the notification). On Android the notification's **Stop** then opens the app on the running timer instead of stopping: `TimerForegroundService` reads the stored timer and workspace, and gives the button an activity intent while something is missing (a service started from a notification button may not open a screen on Android 12 and later). The app reads the entry from Notion again (the stored copy of a timer started on Windows has no extra fields), shows the message, or stops when nothing is missing after all.
 2. Pending edits are flushed.
 3. The entry is read again from Notion (`GET /pages/{id}`). A start in another minute than the one held locally was changed on another device or in Notion, and is the one the stop uses. When the read fails nothing is written and the stop counts as failed: the entry may have an end time from another device. The rule is shared: `src/lib/stopStart.js` and `data/repository/StopStart.kt`.
 4. `PATCH /pages/{id}` sets the date `{start, end}` and the *done* status.
@@ -95,6 +95,8 @@ The two codebases share no code. They agree on Notion page shapes and the sync p
 - A timer leaves the screen in one way (`showIdle`, `clearStopped`): the whole form is emptied, so nothing of it ends up in the next entry.
 
 New code that stops, moves or clears a timer uses these and does not write the date itself.
+
+What is typed for a running entry is kept outside the screen too (Android: `DescriptionDraft` and the unsaved extra fields in the view model), so turning the phone or opening Settings doesn't lose it.
 
 ### 60-second refresh loop (both apps)
 

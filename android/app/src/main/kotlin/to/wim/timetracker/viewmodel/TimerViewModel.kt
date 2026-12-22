@@ -56,6 +56,7 @@ object UiError {
     const val RUNNING_TIMERS_FAILED = "running_timers_failed"
     const val START_IN_FUTURE = "start_in_future"
     const val END_BEFORE_START = "end_before_start"
+    const val EXTRAS_FAILED = "extras_load_failed"
 }
 
 private fun uiError(key: String, detail: String?): String =
@@ -89,6 +90,8 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         val isStopping: Boolean = false,
         val extrasLoading: Boolean = false,
         val extrasError: String? = null,
+        /** The extra fields could not be loaded: which ones there are isn't known, which is not the same as none. */
+        val extrasFailed: Boolean = false,
         val runningTimers: List<RunningTimerInfo> = emptyList(),
         val runningTimersLoading: Boolean = false,
         val runningTimersError: String? = null,
@@ -138,7 +141,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
     /** The running entry's page and its description as it stands in the input. */
-    private var descriptionDraft: Pair<String, String>? = null
+    private var descriptionDraft: DescriptionDraft? = null
 
     /** The running entry's page and the end time picked for it but not used yet. */
     private var pickedEnd: Pair<String, Long>? = null
@@ -429,7 +432,8 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                 extraFieldDefs = emptyList(),
                 extraValues = currentExtras,
                 extrasLoading = workspace.extraProps.isNotEmpty(),
-                extrasError = null
+                extrasError = null,
+                extrasFailed = false,
             )
         }
         extrasJob?.cancel()
@@ -469,7 +473,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
     private suspend fun loadExtraFieldDefs(workspace: Workspace) {
         if (workspace.extraProps.isEmpty() || workspace.timeEntriesDbId.isBlank()) {
             if (!isStillSelected(workspace)) return
-            _uiState.update { it.copy(extraFieldDefs = emptyList(), extrasLoading = false, extrasError = null) }
+            _uiState.update { it.copy(extraFieldDefs = emptyList(), extrasLoading = false, extrasError = null, extrasFailed = false) }
             initExtraValues(workspace.extraProps, emptyList())
             return
         }
@@ -477,7 +481,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         val result = buildExtraFieldDefs(workspace)
         if (result == null) {
             if (!isStillSelected(workspace)) return
-            _uiState.update { it.copy(extrasLoading = false, extrasError = "extras_load_failed") }
+            _uiState.update { it.copy(extrasLoading = false, extrasError = UiError.EXTRAS_FAILED, extrasFailed = true) }
             return
         }
 
@@ -485,9 +489,45 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         _uiState.update { it.copy(
             extraFieldDefs = result.defs,
             extrasLoading = false,
-            extrasError = result.error
+            extrasError = result.error,
+            extrasFailed = false,
         ) }
         initExtraValues(workspace.extraProps, result.defs)
+    }
+
+    /**
+     * Waits for [workspace]'s extra fields, and loads them again when that failed before (the app
+     * was opened offline). False when they still can't be loaded: an entry started or stopped
+     * without knowing them would silently lack its values. Same as Windows.
+     */
+    private suspend fun extraFieldsReady(workspace: Workspace): Boolean {
+        extrasJob?.join()
+        if (_uiState.value.extrasFailed && isStillSelected(workspace)) loadExtraFieldDefsAndWait(workspace)
+        return !_uiState.value.extrasFailed
+    }
+
+    /**
+     * Whether [timer]'s required fields can be checked. Fields that couldn't be loaded, or values
+     * that were never read, look like "nothing required" or "empty", so they are read again first.
+     * False when that fails: the entry keeps running. Same as Windows.
+     */
+    private suspend fun requiredFieldsKnown(timer: ActiveTimer): Boolean {
+        val workspace = _uiState.value.workspaces.firstOrNull { it.id == timer.workspaceId } ?: return true
+        if (!mustReadFields(_uiState.value, timer)) return true
+        // With another workspace selected, the loaded fields aren't this entry's: only its values count.
+        if (_uiState.value.selectedWorkspaceId == workspace.id && !extraFieldsReady(workspace)) return false
+        val shown = _uiState.value.activeTimer?.takeIf { it.notionPageId == timer.notionPageId } ?: return true
+        if (!StopRequirements.valuesUnread(workspace, shown.extraValues)) return true
+        refreshActiveTimerFieldsIfRunning()
+        val read = _uiState.value.activeTimer?.takeIf { it.notionPageId == timer.notionPageId } ?: return true
+        return !StopRequirements.valuesUnread(workspace, read.extraValues)
+    }
+
+    private fun mustReadFields(state: UiState, timer: ActiveTimer): Boolean {
+        val workspace = state.workspaces.firstOrNull { it.id == timer.workspaceId } ?: return false
+        if (workspace.extraProps.none { it.required }) return false
+        val fieldsUnknown = state.selectedWorkspaceId == workspace.id && (state.extrasLoading || state.extrasFailed)
+        return fieldsUnknown || StopRequirements.valuesUnread(workspace, timer.extraValues)
     }
 
     /** [workspace]'s extra field definitions, and the problem to report with them (options that
@@ -630,6 +670,13 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
     fun refreshAll() {
         val state = _uiState.value
         if (!state.signedIn || state.workspaces.isEmpty()) return
+        // The fields failed to load earlier, for instance when the app was opened offline.
+        if (state.extrasFailed) {
+            state.workspaces.firstOrNull { it.id == state.selectedWorkspaceId }?.let { workspace ->
+                extrasJob?.cancel()
+                extrasJob = accountScope.launch { loadExtraFieldDefs(workspace) }
+            }
+        }
         if (state.running && state.activeTimer != null) {
             accountScope.launch {
                 checkActiveTimerStillRunning()
@@ -698,7 +745,25 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** The description as it is being typed, so "Stop and start new" can save it too. */
     fun noteDescriptionDraft(pageId: String, text: String) {
-        descriptionDraft = pageId to text
+        val saved = _uiState.value.activeTimer?.takeIf { it.notionPageId == pageId }?.description ?: return
+        descriptionDraft = DescriptionDraft(pageId, text, saved)
+    }
+
+    /** What was typed as description for [pageId] and isn't in Notion yet, or null. */
+    fun unsavedDescription(pageId: String): String? = descriptionDraft?.takeIf { it.pageId == pageId }?.unsaved
+
+    /**
+     * The running view goes off the screen (Settings, the phone turned): the delay after which it
+     * saves ends with it, so what was typed goes to Notion now. The draft stays until it is there.
+     */
+    fun saveEditsOnLeave() {
+        val state = _uiState.value
+        val pageId = state.activeTimer?.notionPageId ?: return
+        // An emptied description is only saved on Done or Stop.
+        val description = unsavedDescription(pageId)?.takeIf { it.isNotBlank() }
+        val extraEdits = state.unsavedExtrasOf(pageId)
+        if (state.isStopping || (description == null && extraEdits.isEmpty())) return
+        updateTimerDetails(description, extraEdits)
     }
 
     /** The end time in the running view's End time field (null: none), so "Stop and start new" uses it too. */
@@ -714,7 +779,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** The description as it stands on screen, saved or not. */
     private fun shownDescription(state: UiState, timer: ActiveTimer): String =
-        descriptionDraft?.takeIf { it.first == timer.notionPageId }?.second ?: state.description
+        unsavedDescription(timer.notionPageId) ?: state.description
 
     /** Another entry is about to be shown: what was typed for the current one goes to Notion now. */
     private fun saveEditsBeforeSwitchTo(nextPageId: String) {
@@ -802,6 +867,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                     extraValues = now.extraValues + savedExtras,
                 )
             }
+            descriptionDraft = descriptionDraft?.savedAs(pageId, newDescription)
             forgetExtraEdits(pageId, extraEdits)
             storeActiveTimer(pageId)
             if (error == null) return@inTurn SaveResult.Saved(properties.isNotEmpty())
@@ -864,7 +930,10 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
             // a fast tap right after switching workspace) waits for them first,
             // otherwise every extra value, required ones included, is silently
             // dropped from the new entry.
-            extrasJob?.join()
+            if (!extraFieldsReady(workspace)) {
+                _uiState.update { it.copy(isStarting = false, selectedProjectId = null, error = UiError.EXTRAS_FAILED) }
+                return@launch
+            }
             val state = _uiState.value
             notionCall {
                 val currentMs = System.currentTimeMillis()
@@ -928,6 +997,7 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
                             extraValues = state.extraValues,
                             extrasLoading = false,
                             extrasError = state.extrasError,
+                            extrasFailed = false,
                         )
                     }
                 }
@@ -1066,6 +1136,10 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
             // Edits on screen that couldn't be saved yet count, and are saved with the stop.
             val description = shownDescription(state, timer)
             val extraEdits = state.unsavedExtrasOf(pageId)
+            if (workspace != null && StopRequirements.valuesUnread(workspace, timer.extraValues)) {
+                _uiState.update { it.copy(stopError = UiError.EXTRAS_FAILED) }
+                return@launch
+            }
             val blocked = StopRequirements.blockedReason(
                 descriptionRequired = workspace?.descriptionRequired == true,
                 description = description,
@@ -1094,6 +1168,20 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
         val state = _uiState.value
         if (state.isStopping) return
         val timer = state.activeTimer ?: return
+        if (mustReadFields(state, timer)) {
+            _uiState.update { it.copy(isStopping = true, stopError = null) }
+            accountScope.launch {
+                val known = requiredFieldsKnown(timer)
+                _uiState.update { it.copy(isStopping = false) }
+                when {
+                    // Stopped or replaced while the fields were being read.
+                    _uiState.value.activeTimer?.notionPageId != timer.notionPageId -> Unit
+                    !known -> _uiState.update { it.copy(stopError = UiError.EXTRAS_FAILED) }
+                    else -> stopTimer(manualEndMs, pendingDescription, pendingExtras, tappedAtMs)
+                }
+            }
+            return
+        }
         val description = pendingDescription?.trim() ?: state.description
 
         val blocked = stopBlockedReason(state, timer, description, state.extraValues + pendingExtras)
@@ -1177,8 +1265,20 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
     /** Stops the active timer, with what was typed for it. False when it is still running, or was deleted. */
     private suspend fun stopActive(): Boolean {
         val tappedAt = System.currentTimeMillis()
+        val asked = _uiState.value.activeTimer ?: return true
+        if (mustReadFields(_uiState.value, asked)) {
+            _uiState.update { it.copy(isStopping = true, stopError = null) }
+            val known = requiredFieldsKnown(asked)
+            _uiState.update { it.copy(isStopping = false) }
+            if (!known) {
+                _uiState.update { it.copy(stopError = UiError.EXTRAS_FAILED) }
+                return false
+            }
+        }
         val state = _uiState.value
         val timer = state.activeTimer ?: return true
+        // Another timer took its place while the fields were being read: that one goes on.
+        if (timer.notionPageId != asked.notionPageId) return false
         // Same check as the Stop button: the entry keeps running, the new one isn't
         // started, and the running view says what to fill in.
         val description = shownDescription(state, timer)
@@ -1541,8 +1641,8 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun loadRunningTimer(rt: RunningTimerInfo) {
         val state = _uiState.value
-        // The timer on screen is being stopped: that is finished first.
-        if (state.isStopping) return
+        // The timer on screen is being stopped, or a new one is being started: that is finished first.
+        if (state.isStopping || state.isStarting || preparingStart) return
         val workspace = state.workspaces.firstOrNull { it.id == rt.workspaceId } ?: return
         saveEditsBeforeSwitchTo(rt.pageId)
         // A start picked for it earlier that Notion never got is still the right one.
@@ -1769,6 +1869,11 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
             }
             // Another workspace was picked while the fields were loading: the preset isn't for that one.
             if (_uiState.value.selectedWorkspaceId != workspaceId) return@action
+            // Without the fields the preset's values can't be written.
+            if (_uiState.value.extrasFailed) {
+                _uiState.update { it.copy(error = UiError.EXTRAS_FAILED) }
+                return@action
+            }
             _uiState.update { it.copy(
                 description = preset.pageTitle,
                 selectedProjectId = null,
@@ -1838,6 +1943,10 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
 
                 // Another workspace was picked while the fields were loading: the entry isn't for that one.
                 if (_uiState.value.selectedWorkspaceId != entry.workspaceId) return@action
+                if (_uiState.value.extrasFailed) {
+                    _uiState.update { it.copy(error = UiError.EXTRAS_FAILED) }
+                    return@action
+                }
 
                 val startMs = entry.startISO?.let { iso -> runCatching { parseIso(iso) }.getOrNull() }
                     ?: System.currentTimeMillis()

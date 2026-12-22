@@ -280,4 +280,14 @@ class SettingsSyncerTest {
         assertEquals(setOf("a", "b", "old"), store.workspaces.map { it.id }.toSet())
         assertEquals(store.workspaces, server.stored?.workspaces)
     }
+
+    @Test
+    fun `the answer to an upload is lost and the server dated it like a change made here since, that change still goes out`() = runBlocking {
+        val store = FakeStore(listOf(ws("a", "Newest")), t3, settings(t1, ws("a")))
+        store.sent = settings(t2, ws("a", "Sent"))
+        val server = FakeServer(settings(t3, ws("a", "Sent")))
+        syncer(store, server).syncNow()
+        assertEquals("Newest", server.stored!!.workspaces.single().name)
+        assertEquals("Newest", store.workspaces.single().name)
+    }
 }

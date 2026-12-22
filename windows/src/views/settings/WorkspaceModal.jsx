@@ -20,7 +20,9 @@ const EMPTY_SELECTION = {
 const MAX_EXTRA_PROPS = 5;
 
 /** Add (no `workspace` prop) or edit (`workspace` provided) a workspace. */
-export default function WorkspaceModal({ workspace, onClose }) {
+export default function WorkspaceModal({ workspace: current, onClose }) {
+  // As it was when the dialog opened: what the form holds is compared with that when it is saved.
+  const [workspace] = useState(current);
   const addWorkspace = useStore((s) => s.addWorkspace);
   const updateWorkspace = useStore((s) => s.updateWorkspace);
   const addToast = useStore((s) => s.addToast);
@@ -163,7 +165,7 @@ export default function WorkspaceModal({ workspace, onClose }) {
       presets: workspace?.presets || [],
     };
     if (workspace) {
-      await updateWorkspace(saved);
+      await updateWorkspace(saved, workspace);
     } else {
       await addWorkspace(saved);
       addToast({ type: 'success', message: t('toastProjectAdded').replace('{name}', saved.name) });

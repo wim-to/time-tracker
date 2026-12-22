@@ -9,6 +9,7 @@ import to.wim.timetracker.ShortcutHelper
 import to.wim.timetracker.data.api.AuthServer
 import to.wim.timetracker.data.repository.NotionAccount
 import to.wim.timetracker.data.repository.SessionEvent
+import to.wim.timetracker.data.repository.SyncMerge
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +41,8 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
 
     data class WorkspaceEditState(
         val isNew: Boolean = true,
+        /** The workspace as it was when the form opened, or null for a new one. */
+        val opened: Workspace? = null,
         val workspaceId: String = UUID.randomUUID().toString(),
         val name: String = "",
         val color: String = "",
@@ -243,6 +246,7 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
     fun openEditWorkspace(workspace: Workspace) {
         _editState.value = WorkspaceEditState(
             isNew = false,
+            opened = workspace,
             session = ++editSessionCounter,
             workspaceId = workspace.id,
             name = workspace.name,
@@ -410,9 +414,9 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
             )
 
             storeWorkspaces { stored ->
-                // Presets are edited on the timer screen and by sync, not here: keep the stored ones.
+                // What a sync brought in while the form was open stays, unless it was changed in the form.
                 if (stored.none { it.id == workspace.id }) stored + workspace
-                else stored.map { if (it.id == workspace.id) workspace.copy(presets = it.presets) else it }
+                else stored.map { if (it.id == workspace.id) SyncMerge.mergeEdited(edit.opened, workspace, it) else it }
             }
             // The timer screen builds its fields from the cached schema; the database
             // this workspace points at may just have changed.

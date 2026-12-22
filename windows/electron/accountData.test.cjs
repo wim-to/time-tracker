@@ -230,3 +230,14 @@ test('the previous sign-in is gone before its settings are replaced, and back wh
   accounts.signedInAs(WORK);
   assert.equal(failing.data.notionAuth, 'work');
 });
+
+test('when tidying up after the switch fails, the switch still counts: the UI with the old settings is refused', () => {
+  const store = memoryStore({ ...workSettings(), workspaces: [] });
+  const data = createAccountData(store);
+  data.signedInAs(WORK);
+  const seen = data.version();
+  store.delete = () => { throw new Error('EPERM'); };
+  assert.equal(data.signedInAs(HOME), 'switched');
+  assert.equal(data.owner(), HOME);
+  assert.equal(data.isCurrent(seen), false);
+});

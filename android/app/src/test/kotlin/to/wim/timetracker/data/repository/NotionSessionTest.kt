@@ -1,5 +1,6 @@
 package to.wim.timetracker.data.repository
 
+import kotlinx.coroutines.launch
 import to.wim.timetracker.data.api.AuthApi
 import to.wim.timetracker.data.api.AuthClient
 import to.wim.timetracker.data.api.AuthResult
@@ -382,5 +383,44 @@ class NotionSessionTest {
         assertEquals(AuthResult.Failed("notion_error"), AuthClient.parseAuthResponse(502, """{"error":"notion_error"}"""))
         assertEquals(AuthResult.Failed("HTTP 500"), AuthClient.parseAuthResponse(500, "not json"))
     }
-}
 
+    @Test
+    fun `a renewed sign-in is kept when the request that asked for it is cancelled`() = runBlocking {
+        val store = MemoryStore(signedIn)
+        val asked = CompletableDeferred<Unit>()
+        val answer = CompletableDeferred<AuthResult>()
+        val session = NotionSession(store, FakeApi(onRefresh = { asked.complete(Unit); answer.await() }))
+        val request = launch { session.refresh("old") }
+        asked.await()
+        request.cancel()
+        answer.complete(AuthResult.Success(TokenResult("new", "nrt_new", "Team", "w1")))
+        request.join()
+        assertEquals("nrt_new", store.session?.refreshToken)
+        assertEquals("new", session.token())
+    }
+
+    @Test
+    fun `a sign-in that can't be written to the phone fails instead of lasting until the app ends`() = runBlocking {
+        var stored: StoredSession? = null
+        val store = object : TokenStore {
+            override fun loadSession() = stored
+
+            // As SharedPreferences: the value is there in memory although the disk refused it.
+            override fun saveSession(session: StoredSession?) {
+                stored = session
+                if (session != null) throw java.io.IOException("full")
+            }
+
+            override fun loadPendingVerifier() = "verifier"
+
+            override fun savePendingVerifier(verifier: String?) = Unit
+        }
+        val api = FakeApi(onExchange = { _, _, _ -> AuthResult.Success(TokenResult("ntn", "nrt", "Team", "w1")) })
+        val signIn = NotionSession(store, api)
+        val event = async(start = CoroutineStart.UNDISPATCHED) { signIn.events.first() }
+        signIn.completeSignIn(code = "c", state = "s", error = null)
+        assertTrue(event.await() is SessionEvent.SignInFailed)
+        assertNull(signIn.account.value)
+        assertEquals("", signIn.token())
+    }
+}

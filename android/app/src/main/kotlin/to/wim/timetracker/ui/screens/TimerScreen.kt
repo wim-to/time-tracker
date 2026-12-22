@@ -104,6 +104,8 @@ fun TimerScreen(
     onUpdateTimerDetails: (String?, Map<String, String>) -> Unit,
     onEditExtraField: (String, String) -> Unit,
     onDescriptionDraft: (String, String) -> Unit,
+    unsavedDescription: (String) -> String?,
+    onLeaveRunningView: () -> Unit,
     onPickedEnd: (String, Long?) -> Unit,
     onConfirmDelete: (String, String, Boolean) -> Unit,
     onCancelDelete: () -> Unit,
@@ -243,6 +245,8 @@ fun TimerScreen(
                 onUpdateTimerDetails = onUpdateTimerDetails,
                 onEditExtraField = onEditExtraField,
                 onDescriptionDraft = onDescriptionDraft,
+                unsavedDescription = unsavedDescription,
+                onLeave = onLeaveRunningView,
                 onPickedEnd = onPickedEnd,
                 onConfirmDelete = onConfirmDelete,
                 onOpenUrl = onOpenUrl,
@@ -513,6 +517,8 @@ private fun RunningView(
     onUpdateTimerDetails: (String?, Map<String, String>) -> Unit,
     onEditExtraField: (String, String) -> Unit,
     onDescriptionDraft: (String, String) -> Unit,
+    unsavedDescription: (String) -> String?,
+    onLeave: () -> Unit,
     onPickedEnd: (String, Long?) -> Unit,
     onConfirmDelete: (String, String, Boolean) -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -529,18 +535,23 @@ private fun RunningView(
     var endTimeInput by remember(timer.notionPageId) { mutableStateOf("") }
 
     // Declared here rather than next to its text field: stopping has to hand
-    // the draft over so a description typed but not yet saved is not lost.
-    var titleDraft by remember(timer.notionPageId) { mutableStateOf(timer.description) }
+    // the draft over so a description typed but not yet saved is not lost. The view model keeps it
+    // too, for when Android draws this view again (the phone was turned, back from Settings).
+    var titleDraft by remember(timer.notionPageId) { mutableStateOf(unsavedDescription(timer.notionPageId) ?: timer.description) }
     var titleFocused by remember { mutableStateOf(false) }
     // A save (or a refresh from Notion) updates timer.description. While the user is typing,
     // that must not replace what they typed since; once they leave the field it may.
     var titleBefore by remember(timer.notionPageId) { mutableStateOf(timer.description) }
     LaunchedEffect(timer.description) {
+        // Drawn for the first time: nothing changed, and an unsaved draft stays.
+        if (timer.description == titleBefore) return@LaunchedEffect
         titleDraft = DescriptionAutoSave.draftAfterChange(titleDraft, titleBefore, timer.description, titleFocused)
         titleBefore = timer.description
     }
     // "Stop and start new" doesn't pass through this view; it takes the draft from the view model.
-    LaunchedEffect(timer.notionPageId, titleDraft) { onDescriptionDraft(timer.notionPageId, titleDraft) }
+    LaunchedEffect(timer.notionPageId, titleDraft, timer.description) { onDescriptionDraft(timer.notionPageId, titleDraft) }
+    val leave by rememberUpdatedState(onLeave)
+    DisposableEffect(Unit) { onDispose { leave() } }
     // The description is saved by itself a moment after the user stops typing. Stopping
     // hands the draft over itself, so no save runs alongside it.
     LaunchedEffect(titleDraft, timer.description, uiState.isStopping) {

@@ -152,7 +152,14 @@ class SettingsSyncer(
         val state = store.syncState()
         val sent = state.sent ?: return
         if (remote == null) return store.markSending(null)
-        if (SyncMerge.sameSettings(remote, sent)) store.markPushed(state.copy(settingsUpdatedAt = sent.updatedAt), remote)
+        if (!SyncMerge.sameSettings(remote, sent)) return
+        store.markPushed(state.copy(settingsUpdatedAt = sent.updatedAt), remote)
+        // Changed since, but the server's date isn't older: with that date the change would never be sent.
+        val now = store.syncState()
+        val changedAt = now.settingsUpdatedAt ?: return
+        if (state.settingsUpdatedAt != sent.updatedAt && changedAt <= remote.updatedAt) {
+            store.applySynced(now, now.settings.copy(updatedAt = SyncStamp.next(nowMs(), remote.updatedAt)), remote)
+        }
     }
 
     private companion object {

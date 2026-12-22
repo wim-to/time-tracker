@@ -162,6 +162,7 @@ const notionSession = createNotionSession({
     const key = await notion.accountKey(session.accessToken, session.workspaceId);
     if (accountData.signedInAs(key) !== 'switched') return;
     accountSwitched = true;
+    timerPush.forget();
     cachedWorkspaces = store.get('workspaces') || [];
     if (tray) rebuildTrayMenu();
   },
