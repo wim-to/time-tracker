@@ -21,4 +21,15 @@ function openSettings({ open, file, fs, log = () => {} }) {
   }
 }
 
-module.exports = { BACKUP_SUFFIX, openSettings };
+/**
+ * Saves `entries` ([key, value]; undefined removes the key) as one write of the file. Written one
+ * by one, an app that is ended halfway kept changed workspaces without the date of the change:
+ * they then counted as synced, and the next sync replaced them with the server's.
+ */
+function saveTogether(store, entries) {
+  const changed = entries.filter(([, value]) => value !== undefined);
+  if (changed.length) store.set(Object.fromEntries(changed));
+  for (const [key, value] of entries) if (value === undefined) store.delete(key);
+}
+
+module.exports = { BACKUP_SUFFIX, openSettings, saveTogether };

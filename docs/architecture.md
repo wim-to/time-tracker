@@ -138,7 +138,8 @@ Requests: [api.md](api.md#5-sign-in-server).
   (`GET /v1/users/me`); if it is another account, the previous account's workspaces and sync
   times are set aside in the settings file (`otherAccountsData`, by account), the running timer
   is forgotten on this PC (Notion still has it), and the new account gets what was set aside
-  for it earlier, or starts empty. Its first sync then takes its own settings from the server
+  for it earlier, or starts empty, all in one write of the file. Dialogs that were open for the
+  previous account close. Its first sync then takes its own settings from the server
   and uploads nothing of the previous account. The store drops everything it held of the
   previous account at once (`switchedAccount` in `useStore.js`) and ignores answers to requests
   that were still under way. Theme, language, formats and window options are the PC's and stay.
@@ -178,12 +179,18 @@ server copy and applies one rule, shared by `src/lib/syncDecision.js` and `SyncD
   was last in step with the server (`syncedSettings`, Android `synced_settings`), so the merge
   knows who changed what: a change made on one side is kept, and only what both sides changed goes
   to the newer one. Workspaces and presets are compared one by one. Something deleted on one side
-  stays deleted unless the other side changed it meanwhile.
+  stays deleted unless the other side changed it meanwhile. The two apps write the same preset
+  values and empty fields differently; that is not taken for a change. A device that was in step
+  but has no such copy yet (updated from 1.12) keeps one at its next sync.
 
 A push says which server copy it was made on (`base`). If another device was faster, the server
 refuses with its own copy (409) and the app merges and tries again, at most four rounds per sync.
 Versions up to 1.12 don't send `base`; for them the newest push still wins. A change is always dated
-later than what it was made on, also on a device whose clock runs behind. The Notion sign-in
+later than what it was made on, also on a device whose clock runs behind. A push on the current
+copy is taken whatever the device's clock says: if its date is too far ahead or not later than the
+stored one, the server dates it, and the app goes on with the date in the answer. A change and its
+date are saved in one write, so a change can't look synced when the app ends in between. Deleting
+the synced settings waits for a sync that is under way and holds off new ones. The Notion sign-in
 and device-only settings (always on top, start with Windows, Android dynamic colour, sync on/off)
 are never synced. The Notion sync page of earlier versions is no longer read; its settings
 (`syncPageId`, …) are deleted on start.

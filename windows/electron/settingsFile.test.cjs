@@ -6,7 +6,7 @@ const path = require('node:path');
 const { createRequire } = require('node:module');
 // The same settings library electron-store is built on, without Electron.
 const Conf = createRequire(require.resolve('electron-store/package.json'))('conf');
-const { openSettings, BACKUP_SUFFIX } = require('./settingsFile.cjs');
+const { openSettings, saveTogether, BACKUP_SUFFIX } = require('./settingsFile.cjs');
 
 const openIn = (cwd) => () =>
   new Conf({ cwd, configName: 'config', projectVersion: '1.0.0', encryptionKey: 'k', defaults: { workspaces: [] } });
@@ -45,4 +45,16 @@ test('a good settings file is opened as it is', (t) => {
 test('a file that cannot be opened for another reason is left alone', () => {
   const err = Object.assign(new Error('no access'), { code: 'EACCES' });
   assert.throws(() => openSettings({ open: () => { throw err; }, file: 'x', fs: {} }), err);
+});
+
+test('a change and its date are one write of the file', (t) => {
+  const { dir } = tempFolder(t);
+  const store = openIn(dir)();
+  store.set('syncedSettings', { updatedAt: '2026-01-01T00:00:00.000Z' });
+  const states = [];
+  store.events.addEventListener ? store.events.addEventListener('change', () => states.push({ ...store.store })) : store.events.on('change', () => states.push({ ...store.store }));
+  saveTogether(store, [['workspaces', [{ id: 'a' }]], ['settingsUpdatedAt', '2026-02-02T00:00:00.000Z'], ['syncedSettings', undefined]]);
+  assert.deepEqual(states[0].workspaces, [{ id: 'a' }]);
+  assert.equal(states[0].settingsUpdatedAt, '2026-02-02T00:00:00.000Z');
+  assert.equal(store.has('syncedSettings'), false);
 });

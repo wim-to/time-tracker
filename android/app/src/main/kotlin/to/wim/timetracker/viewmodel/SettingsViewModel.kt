@@ -112,7 +112,11 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
                     is SessionEvent.SignedIn -> {
                         // Cached schemas and options may belong to pages no longer shared.
                         notionRepo.invalidateMetadataCache()
-                        if (event.accountChanged) loadSettings()
+                        if (event.accountChanged) {
+                            // An open form holds a workspace of the previous account.
+                            closeWorkspaceEdit()
+                            loadSettings()
+                        }
                         "signed_in:${event.workspaceName}"
                     }
                     is SessionEvent.SignInFailed -> "sign_in_failed:${event.message}"

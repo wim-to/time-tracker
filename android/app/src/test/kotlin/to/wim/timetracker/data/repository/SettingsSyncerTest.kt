@@ -62,6 +62,8 @@ class SettingsSyncerTest {
         val puts = mutableListOf<SyncPayload>()
         var beforePut: suspend () -> Unit = {}
         var afterGet: suspend () -> Unit = {}
+        /** The date the server stores a push under when the phone's clock is wrong. */
+        var ownDate: String? = null
 
         override suspend fun get() = stored.also { afterGet() }
 
@@ -69,8 +71,8 @@ class SettingsSyncerTest {
             beforePut()
             if (stored?.updatedAt != base) return PushResult(false, stored)
             puts += payload
-            stored = payload
-            return PushResult(true, payload)
+            stored = payload.copy(updatedAt = ownDate ?: payload.updatedAt)
+            return PushResult(true, stored)
         }
 
         override suspend fun delete() {
@@ -185,5 +187,35 @@ class SettingsSyncerTest {
         switch.await()
         // The previous account's settings came in before the switch emptied the phone, not after.
         assertEquals(emptyList<Workspace>(), store.workspaces)
+    }
+
+    @Test
+    fun `a push is remembered under the date the server stored it with`() = runBlocking {
+        val store = FakeStore(listOf(ws("a", "New")), "2031-01-01T00:00:00.000Z", settings(t1, ws("a")))
+        val server = FakeServer(settings(t1, ws("a")))
+        server.ownDate = t2
+        val syncer = syncer(store, server)
+        syncer.syncNow()
+        syncer.syncNow()
+        assertEquals(t2, store.changedAt)
+        assertEquals(t2, store.synced?.updatedAt)
+        assertEquals(1, server.puts.size)
+    }
+
+    @Test
+    fun `the first sync after updating keeps a common copy, so deletes stay deleted`() = runBlocking {
+        val inner = FakeStore(listOf(ws("a"), ws("b")), t1, null)
+        // The version before kept the date it was in step with, not the settings.
+        val store = object : SyncStore by inner {
+            override suspend fun syncState() = inner.syncState().let { it.copy(lastSyncedUpdatedAt = it.lastSyncedUpdatedAt ?: t1) }
+        }
+        val server = FakeServer(settings(t1, ws("a"), ws("b")))
+        val syncer = syncer(store, server)
+        syncer.syncNow()
+        assertEquals(t1, inner.synced?.updatedAt)
+        inner.edit(t3, listOf(ws("a")))
+        server.stored = settings(t2, ws("a"), ws("b"), ws("c"))
+        syncer.syncNow()
+        assertEquals(listOf("a", "c"), server.stored?.workspaces?.map { it.id })
     }
 }

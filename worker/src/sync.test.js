@@ -180,3 +180,27 @@ test('payload check', () => {
   assert.equal(isValidPayload(null), false);
   assert.equal(isValidPayload({ updatedAt: '2026-10-31T10:00:00.000Z', workspaces: [null, 1, 'x'] }), false);
 });
+
+test('a device with a wrong clock still gets its change stored, under a date the others follow', async () => {
+  const stored = new Map();
+  const storage = { get: async (k) => stored.get(k), put: async (k, v) => stored.set(k, v), delete: async (k) => stored.delete(k) };
+  const now = Date.parse('2026-12-04T10:00:00.000Z');
+  const put = async (updatedAt, base, name) => {
+    const res = await settingsOperation(storage, 'PUT', { payload: { updatedAt, workspaces: [{ id: 'a', name }] }, base }, now);
+    return [res.status, (await res.json()).payload];
+  };
+  // Years ahead: stored under the server's time.
+  let [status, settings] = await put('2031-01-01T00:00:00.000Z', null, 'Ahead');
+  assert.deepEqual([status, settings.updatedAt, settings.workspaces[0].name], [200, '2026-12-04T10:00:00.000Z', 'Ahead']);
+  // Years behind: just after the copy it was made on.
+  [status, settings] = await put('2020-01-01T00:00:00.000Z', settings.updatedAt, 'Behind');
+  assert.deepEqual([status, settings.updatedAt, settings.workspaces[0].name], [200, '2026-12-04T10:00:00.001Z', 'Behind']);
+  assert.deepEqual([...stored.values()][0], settings);
+  // A wrong date doesn't get around the check that the copy hasn't changed since.
+  assert.equal((await put('2031-01-01T00:00:00.000Z', '2026-12-04T10:00:00.000Z', 'Late'))[0], 409);
+  // Also not when the stored copy itself is dated far ahead (from before this check).
+  stored.set([...stored.keys()][0], { updatedAt: '2031-01-01T00:00:00.000Z', workspaces: [{ id: 'b' }] });
+  assert.equal((await put('2026-12-04T09:00:00.000Z', null, 'New'))[0], 409);
+  [status, settings] = await put('2026-12-04T09:00:00.000Z', '2031-01-01T00:00:00.000Z', 'Merged');
+  assert.deepEqual([status, settings.updatedAt], [200, '2026-12-04T09:00:00.000Z']);
+});

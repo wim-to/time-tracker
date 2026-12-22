@@ -38,7 +38,12 @@ function createSettingsSync({ auth, serverUrl = AUTH_SERVER_URL, fetchImpl = (..
 
   return {
     /** The stored settings payload, or null. */
-    get: async () => (await request('GET')).payload ?? null,
+    get: async () => {
+      const data = await request('GET');
+      // Not the server's answer (a proxy's page): it must not read as "nothing stored yet".
+      if (!data || typeof data !== 'object' || !('payload' in data)) throw new Error('Settings sync failed (unreadable answer)');
+      return data.payload ?? null;
+    },
     /**
      * Stores `payload`: { accepted, payload }. `base` is the updatedAt of the server's copy the
      * changes were made on (null: there was none). When the server has another copy by now, it

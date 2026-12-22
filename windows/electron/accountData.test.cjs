@@ -4,10 +4,18 @@ const { accountKeyFrom, createAccountData, PROTECTED_FIELDS } = require('./accou
 
 function memoryStore(initial = {}) {
   const data = { ...initial };
+  const writes = [];
   return {
     data,
+    /** What the file holds after each write: where it stays when the app is ended there. */
+    writes,
     get: (key) => data[key],
-    set: (key, value) => { data[key] = value; },
+    // As electron-store: one field, or an object with several in one write.
+    set: (key, value) => {
+      if (typeof key === 'object') Object.assign(data, key);
+      else data[key] = value;
+      writes.push(structuredClone(data));
+    },
     delete: (key) => { delete data[key]; },
   };
 }
@@ -67,6 +75,17 @@ test('another account starts empty: no workspaces, timer or sync times of the fi
   assert.equal(store.data.theme, 'dark');
   assert.equal(store.data.locale, 'nl-BE');
   assert.equal(store.data.alwaysOnTop, false);
+});
+
+test('ended halfway a switch, the settings are never gone or under the other account', () => {
+  const store = memoryStore({ ...workSettings(), dataAccount: WORK });
+  createAccountData(store).signedInAs(HOME);
+  assert.ok(store.writes.length > 0);
+  for (const file of store.writes) {
+    const work = file.dataAccount === WORK ? file : file.otherAccountsData?.[WORK];
+    assert.deepEqual(work?.workspaces, workSettings().workspaces);
+    if (file.dataAccount === HOME) assert.deepEqual([file.workspaces, file.activeTimer], [[], null]);
+  }
 });
 
 test('going back to the first account brings its settings back, and sets the second aside', () => {

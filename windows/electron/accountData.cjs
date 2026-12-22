@@ -95,12 +95,16 @@ function createAccountData(store) {
     const mine = saved[key] && typeof saved[key] === 'object' ? saved[key] : {};
     delete saved[key];
 
-    for (const field of KEPT_FIELDS) store.set(field, mine[field] ?? EMPTY[field]);
-    // The running timer is a page in the other account's Notion.
-    store.set('activeTimer', null);
-    if (Object.keys(saved).length > 0) store.set(SAVED_FIELD, saved);
-    else store.delete(SAVED_FIELD);
-    store.set(OWNER_FIELD, key);
+    // In one write: when the app or the PC stops halfway, the file has either account's settings
+    // with the right owner, never one account's settings gone or under the other's name.
+    store.set({
+      ...Object.fromEntries(KEPT_FIELDS.map((field) => [field, mine[field] ?? EMPTY[field]])),
+      // The running timer is a page in the other account's Notion.
+      activeTimer: null,
+      [SAVED_FIELD]: saved,
+      [OWNER_FIELD]: key,
+    });
+    if (Object.keys(saved).length === 0) store.delete(SAVED_FIELD);
     version += 1;
     return 'switched';
   }

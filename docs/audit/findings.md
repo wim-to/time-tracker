@@ -136,3 +136,27 @@ Earlier findings: TT-6, TT-7, TT-9, TT-10, TT-11, TT-12 and TT-14 are now FIXED.
 Checks: gitleaks over the full history found only the two Firebase client keys in `google-services.json`, which are public by design. OSV-Scanner could not reach its database from the audit machine; `npm audit` was used instead: in the shipped Windows app one moderate advisory (`semver`, through `electron-updater`, slow on hostile version text, which only this repository's own releases supply), the others are in the tools that build the installer.
 
 Screens: the Windows UI was rendered at its real size with test data, signed out, empty, loading, offline, running, dialogs, in light and dark, with long German and French texts. No overflow, no controls without a name, no console errors. The Android screens were reviewed in code only.
+
+
+# Third round (2026-12-22)
+
+Focus: settings sync, account separation, lost or damaged data, and the fixes of the second round (v1.13.0). Read again from scratch before comparing with the lists above. The Windows and worker findings were shown by a test that fails on v1.13.0, except R3-6 and R3-9, which were found by reading, like the Android-only R3-11.
+
+| Id | Title | Area | Severity | Status |
+| --- | --- | --- | --- | --- |
+| R3-1 | Settings that only passed through the phone looked changed to Windows (values written as text), so the phone's old value could win from a real change on the PC. From round two's merge | Windows | High | FIXED |
+| R3-2 | A device with a wrong clock never synced: every push was refused | worker, both | Medium | FIXED |
+| R3-3 | Switching accounts wrote the settings file field by field; ended halfway, the previous account's workspaces were gone or under the new account | Windows | High | FIXED |
+| R3-4 | A change was saved before its date; ended in between, it counted as synced and the server's older copy replaced it | Windows | Medium | FIXED |
+| R3-5 | Saving a workspace dialog put back the presets from when it opened, over ones synced from the phone since; a workspace or preset deleted elsewhere meanwhile dropped the edit | Windows (presets: both) | High | FIXED |
+| R3-6 | A workspace form open during an account switch could save the previous account's workspace into the new one | both | Medium | FIXED |
+| R3-7 | "Delete synced settings" during a sync: the push on its way put the copy back | Windows | Medium | FIXED |
+| R3-8 | After updating from 1.12 there was no common copy, so the first merge brought back deleted workspaces and presets. From round two's merge | both | Medium | FIXED |
+| R3-9 | An account change or an expired sign-in during the start of the app was missed | Windows | Medium | FIXED |
+| R3-10 | A sync answer that wasn't the server's read as "nothing stored" | Windows | Low | FIXED |
+| R3-11 | Editing while the stored workspaces can't be read sent the new list over the server's instead of merging | Android | Medium | FIXED |
+| R3-12 | Stopping a timer from the running list put an old start time over one changed in Notion within the last minute | Windows | Medium | FIXED |
+
+Still open: TT-15, TT-16 and TT-17 (Low). By design: versions up to 1.12 don't say what a push is based on, so one can still overwrite a change made at the same moment on another device; and after "Delete synced settings" another device that still syncs uploads its copy again.
+
+Not checked: two real devices syncing, a real Notion account, push delivery on a phone, and the installed Windows app.

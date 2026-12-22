@@ -46,14 +46,35 @@ export function nextStamp(now, ...known) {
 }
 
 /** Not filled in. The apps write this differently: one leaves a field out, the other writes '' or false. */
-const isBlank = (v) => v == null || v === '' || v === false || (typeof v === 'object' && Object.keys(v).length === 0);
+const isBlank = (v) =>
+  v == null || v === '' || v === false || v === 'false' || (typeof v === 'object' && Object.keys(v).length === 0);
 
-/** Equal as data: the order of an object's fields and how "not filled in" is written don't matter. */
+/** A single value or a list of them as the Android app writes it: text, a list with commas. */
+const asText = (v) =>
+  Array.isArray(v) && v.every((item) => item === null || typeof item !== 'object')
+    ? v.filter((item) => item != null).join(',')
+    : v !== null && typeof v === 'object' ? null : String(v);
+
+/** Fields the Android app writes out where this app leaves them out, and with what. */
+const FIELD_DEFAULTS = { type: 'rich_text' };
+/** From versions before `roundingMinutes`; the Android app drops it. */
+const OLD_FIELDS = new Set(['roundingEnabled']);
+
+/**
+ * Equal as data. The Android app stores a preset's values as text and writes every field out, so
+ * settings that only passed through a phone look different. Taking that for a change made there
+ * would let it win from a real change made here.
+ */
 function same(a, b) {
   if (a === b || (isBlank(a) && isBlank(b))) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (a == null || b == null) return false;
+  const [textA, textB] = [asText(a), asText(b)];
+  if (textA !== null && textB !== null) return textA === textB;
+  if (typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
   if (Array.isArray(a)) return a.length === b.length && a.every((item, i) => same(item, b[i]));
-  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => same(a[key], b[key]));
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every(
+    (key) => OLD_FIELDS.has(key) || same(a[key] ?? FIELD_DEFAULTS[key], b[key] ?? FIELD_DEFAULTS[key])
+  );
 }
 
 /** True when two payloads hold the same settings, whatever their dates. */

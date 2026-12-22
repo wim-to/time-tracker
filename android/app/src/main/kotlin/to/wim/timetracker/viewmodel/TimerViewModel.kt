@@ -1924,8 +1924,9 @@ class TimerViewModel(private val app: Application) : AndroidViewModel(app) {
             extraValues = editor.extraValues
         )
         editPresets(editor.workspaceId) { presets ->
-            if (editor.presetId == null) presets + preset
-            else presets.map { if (it.id == editor.presetId) preset else it }
+            // One that was deleted on another device while it was edited here comes back with the edit.
+            if (presets.none { it.id == preset.id }) presets + preset
+            else presets.map { if (it.id == preset.id) preset else it }
         }
         closePresetEditor()
     }
