@@ -9,6 +9,7 @@ import kotlinx.serialization.json.contentOrNull
 import to.wim.timetracker.data.api.syncPayloadFromJson
 import to.wim.timetracker.data.api.syncPayloadToJson
 import to.wim.timetracker.data.models.SyncPayload
+import to.wim.timetracker.data.models.Workspace
 
 /**
  * Merging two sets of settings that both changed. The same rules, line by line, as `mergeSettings`
@@ -42,6 +43,21 @@ object SyncMerge {
     /** True when two payloads hold the same settings, whatever their dates. */
     fun sameSettings(a: SyncPayload, b: SyncPayload): Boolean =
         same(syncPayloadToJson(a).without("updatedAt"), syncPayloadToJson(b).without("updatedAt"))
+
+    /**
+     * What a workspace becomes when its form is saved. [opened]: as it was when the form opened,
+     * [edited]: as it is in the form, [stored]: as it is now, with what a sync brought in meanwhile.
+     * The same rules as a merge of two devices, where the form is the newer side. Presets aren't
+     * edited in the form. Same as `mergeEditedWorkspace` on Windows.
+     */
+    fun mergeEdited(opened: Workspace?, edited: Workspace, stored: Workspace): Workspace {
+        if (opened == null) return edited.copy(presets = stored.presets)
+        return merge(
+            base = SyncPayload(updatedAt = "", workspaces = listOf(opened)),
+            local = SyncPayload(updatedAt = "1", workspaces = listOf(edited.copy(presets = opened.presets))),
+            remote = SyncPayload(updatedAt = "0", workspaces = listOf(stored)),
+        ).workspaces.single()
+    }
 
     /**
      * One set of settings from two that both changed since [base], the copy they were last in step

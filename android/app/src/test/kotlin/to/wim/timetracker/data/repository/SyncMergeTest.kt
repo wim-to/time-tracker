@@ -1,5 +1,6 @@
 package to.wim.timetracker.data.repository
 
+import to.wim.timetracker.data.models.ExtraProp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -119,5 +120,22 @@ class SyncMergeTest {
         val merged = SyncMerge.merge(base, local, remote, sent)
         assertEquals(listOf("Later", "c"), merged.workspaces.map { it.name })
         assertEquals("light", merged.theme)
+    }
+
+    @Test
+    fun `what a sync brought in while the workspace form was open stays, unless changed in the form`() {
+        val opened = Workspace(id = "w", name = "Work", roundingMinutes = 15, extraProps = listOf(ExtraProp(propName = "Client")))
+        val stored = opened.copy(
+            name = "Renamed",
+            roundingMinutes = 30,
+            extraProps = listOf(ExtraProp(propName = "Client", required = true)),
+            presets = listOf(Preset(id = "p", name = "Stand-up")),
+        )
+        val saved = SyncMerge.mergeEdited(opened, opened.copy(color = "#ff0000", roundingMinutes = 5), stored)
+        assertEquals("Renamed", saved.name)
+        assertEquals("#ff0000", saved.color)
+        assertEquals(5, saved.roundingMinutes)
+        assertEquals(true, saved.extraProps.single().required)
+        assertEquals(listOf("p"), saved.presets.map { it.id })
     }
 }

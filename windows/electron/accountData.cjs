@@ -143,8 +143,15 @@ function createAccountData(store, { beforeSwitch = () => () => {} } = {}) {
       undo();
       throw error;
     }
-    if (Object.keys(saved).length === 0) store.delete(SAVED_FIELD);
+    // The other account's settings are in place from here on, whatever goes wrong after this.
     version += 1;
+    if (Object.keys(saved).length === 0) {
+      try {
+        store.delete(SAVED_FIELD);
+      } catch {
+        // Only tidying up: an empty list is as good as none.
+      }
+    }
     return 'switched';
   }
 

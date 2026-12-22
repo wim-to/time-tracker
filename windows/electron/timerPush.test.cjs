@@ -142,6 +142,15 @@ test('a timer started after a stop names the stopped one, so a phone still showi
   );
 });
 
+test('after another account signed in, its first timer does not name the entry the previous one stopped', async () => {
+  const s = server();
+  const push = createTimerPush({ auth: auth('tok'), enabled: () => true, serverUrl: SERVER, fetchImpl: s.fetchImpl });
+  await push.send({ event: 'stopped', pageId: 'page-0' });
+  push.forget();
+  await push.send({ event: 'active', timer: timer(), previousPageId: '' });
+  assert.equal(s.calls[1].body.previousPageId, '');
+});
+
 test('a change still waiting when another account signs in goes out with its own sign-in, not the new one', async () => {
   let release;
   const first = new Promise((resolve) => { release = resolve; });

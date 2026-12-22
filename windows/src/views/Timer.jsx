@@ -820,8 +820,9 @@ function RunningView({
                 onClick={() => {
                   setShowTimeErrorModal(false);
                   const nextDayDate = addDays(pendingEndTime, 1);
+                  // The End time field is emptied once the entry has its end, not before: a refused
+                  // or failed stop leaves the time there.
                   stopTimer(nextDayDate);
-                  setEndInput('');
                   setPendingEndTime(null);
                 }}
                 className={`${buttonPrimary} flex-1`}
@@ -1018,8 +1019,9 @@ function PresetEditorDialog({ draft, workspaces, onCancel, onSave, onDelete }) {
     setLoadFailed(false);
     setLoading(!!workspace?.extraProps?.length);
     fetchExtraFieldDefs(workspace)
-      .then(({ defs: loaded }) => {
+      .then(({ defs: loaded, optionsError }) => {
         if (cancelled) return;
+        if (optionsError) throw optionsError;
         setDefs(loaded);
         // Presets made on Android store every value as text; bring them into the shape
         // these inputs read, so a multi-select or checkbox shows what the preset holds.

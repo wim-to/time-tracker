@@ -68,6 +68,10 @@ function createTimerPush({ auth, enabled, serverUrl = AUTH_SERVER_URL, fetchImpl
   let lastStoppedPageId = '';
 
   return {
+    /** Another Notion account signed in: its phones never saw the timer stopped last. */
+    forget() {
+      lastStoppedPageId = '';
+    },
     /** Passes on one change; resolves to whether the server took it (never rejects). */
     send(change) {
       if (!change || !enabled()) return Promise.resolve(false);

@@ -62,6 +62,7 @@ time-tracker/
 │       │   ├── useStore.test.js
 │       │   ├── entryWrites.test.js        Several actions at once on running timers
 │       │   ├── accountSwitch.test.js     Another account signing in while something is under way
+│       │   ├── timerForm.test.js          What the timer form shows, starts and saves
 │       │   └── syncDevices.test.js       Several simulated devices syncing with the worker's own code
 │       ├── lib/                      Pure helpers, each with a *.test.js where it has logic
 │       │   ├── rounding.js           Round to nearest N, minimum duration

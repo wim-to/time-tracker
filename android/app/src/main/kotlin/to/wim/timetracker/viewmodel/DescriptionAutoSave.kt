@@ -1,6 +1,20 @@
 package to.wim.timetracker.viewmodel
 
 /**
+ * The description field of the running entry [pageId]: what is in it ([text]) and what the entry
+ * had when that was typed ([saved]). Kept outside the screen, which Android can take away and
+ * draw again at any moment.
+ */
+data class DescriptionDraft(val pageId: String, val text: String, val saved: String) {
+    /** The text when it isn't in Notion yet, or null: an untouched field must not undo a change made elsewhere. */
+    val unsaved: String? get() = text.takeIf { it.trim() != saved.trim() }
+
+    /** This draft once entry [savedPageId] has [description]; what was typed since stays unsaved. */
+    fun savedAs(savedPageId: String, description: String): DescriptionDraft =
+        if (savedPageId == pageId) copy(saved = description) else this
+}
+
+/**
  * When the description (page title) of a running timer is saved while the user types.
  * Same rule and delay as the Windows app (`windows/src/lib/descriptionAutoSave.js`).
  */

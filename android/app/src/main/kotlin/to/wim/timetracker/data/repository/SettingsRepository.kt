@@ -140,7 +140,7 @@ class SettingsRepository(private val context: Context) : TokenStore, SyncStore {
                 putString(WORKSPACE_ID, session.workspaceId)
             }
         }.commit()
-        if (!saved) Log.w("SettingsRepository", "Could not store the Notion sign-in")
+        if (!saved) throw java.io.IOException("Could not store the Notion sign-in")
     }
 
     override fun loadPendingVerifier(): String? = encryptedPrefs.getString(PENDING_VERIFIER, null)

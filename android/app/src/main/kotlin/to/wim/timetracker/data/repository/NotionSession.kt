@@ -7,6 +7,7 @@ import to.wim.timetracker.data.api.NotionAuth
 import to.wim.timetracker.data.api.Pkce
 import to.wim.timetracker.data.api.TokenResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** The Notion sign-in as stored on this device (encrypted, never backed up). */
 data class StoredSession(
@@ -31,6 +33,7 @@ data class NotionAccount(val workspaceName: String)
 interface TokenStore {
     fun loadSession(): StoredSession?
 
+    /** Throws when it could not be written to the phone's storage. */
     fun saveSession(session: StoredSession?)
 
     /** The verifier of a sign-in waiting for the browser, kept in case Android ends the app meanwhile. */
@@ -71,6 +74,9 @@ class NotionSession(
     val events: SharedFlow<SessionEvent> = _events.asSharedFlow()
 
     private val refreshMutex = Mutex()
+
+    /** Checking which sign-in is stored and replacing it is one step: a sign-out in between must stay. */
+    private val storeLock = Any()
 
     /**
      * The access tokens of the current sign-in: the stored one and the ones it was renewed into.
@@ -117,6 +123,7 @@ class NotionSession(
                     _events.emit(SessionEvent.SignInFailed("account_unknown"))
                     return
                 }
+                val before = store.loadSession()
                 val accountChanged = try {
                     whileNotSyncing {
                         val changed = accountData?.let { AccountSwitch.onSignIn(it, signedIn) { store.saveSession(null) } } ?: false
@@ -127,7 +134,8 @@ class NotionSession(
                     throw e
                 } catch (e: Exception) {
                     // E.g. the storage is full. The previous sign-in may be gone already; the screens must say so.
-                    if (store.loadSession() == null) signOut()
+                    // Nor may a new one that isn't on disk be used: it would be gone at the next start.
+                    if (store.loadSession() != before || before == null) signOut()
                     _events.emit(SessionEvent.SignInFailed(e.message ?: "storage"))
                     return
                 }
@@ -158,8 +166,8 @@ class NotionSession(
         }
     }
 
-    fun signOut() {
-        store.saveSession(null)
+    fun signOut() = synchronized(storeLock) {
+        runCatching { store.saveSession(null) }
         currentSignInTokens.clear()
         _account.value = null
     }
@@ -170,28 +178,33 @@ class NotionSession(
      * already renewed the token just gets the new token. A call that started under an earlier
      * sign-in (signed out, or another account signed in meanwhile) gets null: it must not run
      * again as the account that is signed in now.
+     *
+     * Once asked, Notion has replaced the refresh token: a caller that is cancelled meanwhile (its
+     * screen closed) must not take the answer with it, or the user has to sign in again.
      */
-    override suspend fun refresh(failedToken: String): String? = refreshMutex.withLock {
-        val current = store.loadSession() ?: return@withLock null
+    override suspend fun refresh(failedToken: String): String? =
+        withContext(NonCancellable) { refreshMutex.withLock { refreshLocked(failedToken) } }
+
+    private suspend fun refreshLocked(failedToken: String): String? {
+        val current = store.loadSession() ?: return null
         if (current.accessToken != failedToken) {
-            return@withLock current.accessToken.takeIf { failedToken in currentSignInTokens }
+            return current.accessToken.takeIf { failedToken in currentSignInTokens }
         }
         val refreshToken = current.refreshToken
         if (refreshToken.isNullOrBlank()) {
-            expire()
-            return@withLock null
+            expire(current)
+            return null
         }
-        val result = api.refresh(refreshToken)
         // Signed out, or someone else signed in, while Notion was asked: the answer belongs to a
         // sign-in that is gone and must not bring it back, or end the one that is there now.
-        if (store.loadSession() != current) return@withLock null
-        when (result) {
-            is AuthResult.Success -> {
+        return when (val result = api.refresh(refreshToken)) {
+            is AuthResult.Success -> synchronized(storeLock) {
+                if (store.loadSession() != current) return null
                 save(result.tokens, previous = current)
                 result.tokens.accessToken
             }
             is AuthResult.Refused -> {
-                expire()
+                expire(current)
                 null
             }
             // The server or the network had trouble: keep the sign-in, this call fails.
@@ -199,12 +212,14 @@ class NotionSession(
         }
     }
 
-    private suspend fun expire() {
-        signOut()
+    /** Ends the sign-in [refused] by Notion, unless another one took its place meanwhile. */
+    private suspend fun expire(refused: StoredSession) {
+        val ended = synchronized(storeLock) { (store.loadSession() == refused).also { if (it) signOut() } }
+        if (!ended) return
         _events.emit(SessionEvent.Expired)
     }
 
-    private fun save(tokens: TokenResult, previous: StoredSession?) {
+    private fun save(tokens: TokenResult, previous: StoredSession?) = synchronized(storeLock) {
         val session = StoredSession(
             accessToken = tokens.accessToken,
             refreshToken = tokens.refreshToken ?: previous?.refreshToken,
@@ -213,7 +228,8 @@ class NotionSession(
         )
         if (previous == null) currentSignInTokens.clear()
         currentSignInTokens += session.accessToken
-        store.saveSession(session)
+        // A renewed token that can't be written still works until the app ends; a new sign-in must be on disk.
+        if (previous == null) store.saveSession(session) else runCatching { store.saveSession(session) }
         _account.value = session.toAccount()
     }
 

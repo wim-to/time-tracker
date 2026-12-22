@@ -1,5 +1,15 @@
 # Technical decisions
 
+## 2026-12-22: Fields that could not be loaded are not empty fields
+
+When a workspace's extra fields failed to load (the app was opened offline), entries were started
+without them and Stop skipped the required check. Both apps now load them again first. If that
+fails, nothing is started or stopped and a message says so; a running entry keeps running. Without
+Notion a start or stop would have failed anyway.
+
+The workspace form now saves only what was changed in it, with the merge rules of the sync, so a
+change from another device that arrived while it was open stays. The synced payload did not change.
+
 ## 2026-12-22: One place writes an entry's start and end, and it writes nothing it can't check
 
 Three audit rounds in a row found times ending up on the wrong entry or replacing each other. Each

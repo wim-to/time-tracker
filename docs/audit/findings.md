@@ -221,3 +221,40 @@ Focus: the same again, by three new reviewers, now also looking for what these p
 Still open: TT-15, TT-16 and TT-17 (Low), and two choices left as they are. **Retry** after a failed stop ends the entry when Retry is clicked, unless an end time was filled in. After "Delete synced settings", a device that was away for a while and still syncs can put its older copy on the server; the others merge it, so something they had deleted can come back.
 
 The order of actions on Windows is tested against a small Notion that answers late (`src/store/entryWrites.test.js`), the entry writer on Android in `EntryWriterTest`. What the Android timer screen shows around it was checked by reading.
+
+# Sixth round (2026-12-22)
+
+Focus: the same again, by three new reviewers. One serious finding.
+
+| Id | Title | Area | Severity | Status |
+| --- | --- | --- | --- | --- |
+| R6-1 | A workspace's extra fields failed to load once (opened offline): entries started without them and Stop skipped the required check | both | High | FIXED |
+| R6-2 | "Next day" for an end time emptied the End time field before the stop had worked | Windows | Medium | FIXED |
+| R6-3 | Extra values, or the project, of the timer on screen showed on another timer in the same workspace until Notion answered, and could be saved there | Windows | Medium | FIXED |
+| R6-4 | A description typed just before turning the phone or opening Settings was lost | Android | Medium | FIXED |
+| R6-5 | A refresh that was already on its way put back a description or field that was just changed | Windows | Medium | FIXED |
+| R6-6 | A change made here, dated the same as or before the server's copy after an upload whose answer got lost, was never sent | both | Medium | FIXED |
+| R6-7 | Closing a screen while the Notion sign-in was being renewed lost the new sign-in | Android | Medium | FIXED |
+| R6-8 | Saving the workspace form undid what a sync had brought in while it was open | both | Low | FIXED |
+| R6-9 | A timer picked from the list while another was starting took its place | both | Low | FIXED |
+| R6-10 | A sign-in that could not be written to the phone counted as done and was gone at the next start; a sign-out during a renewal could be undone | Android | Low | FIXED |
+| R6-11 | A failure just after switching accounts let a page of the previous account save its settings; the timer message address of the previous account was reused | Windows | Low | FIXED |
+
+Left open:
+
+- **After "Delete synced settings"**, a device that was away can put its older copy on the server, and the others may take it over newer settings (Medium). Solving it needs an id for each copy on the server, which changes what the server stores.
+- Windows: a description that failed to save is dropped when you leave the timer view; a description changed elsewhere shows only after a reload; changing a workspace's database while its timer runs takes the timer off the screen (the entry keeps running in Notion). Low.
+- Stopping from the list of running timers does not check the required fields. Low.
+- A start that failed to save is only remembered until the app closes. Low.
+- An account set aside by version 1.12 with changes that were not sent yet can send default preferences. Low.
+- Changing accounts at the exact moment of another action: a stop, a saved setting or a message address can still land on the previous account for a moment. Low.
+- The server accepts any valid Notion token of the same user, also one of another integration that user allowed. Low.
+
+**What keeps producing these.** Times are safe since the fifth round, because each write belongs to one entry. What is left comes from the same kind of mistake in four other places:
+
+1. The timer form (description, extra fields, project, workspace) is one shared state instead of belonging to an entry.
+2. "Not loaded" looked the same as "empty". Fields now have a failed state; other lists don't.
+3. `updatedAt` is a date, the identity of the server's copy and the sign of a change here, all at once.
+4. The account is looked up again during an action instead of travelling with it.
+
+Recommended, in this order, instead of more rounds: form state per entry with its unsaved edits, an id for each copy on the server, and one account object handed to each action.
