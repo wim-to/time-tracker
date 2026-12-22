@@ -12,7 +12,7 @@ const { createAccountData, PROTECTED_FIELDS: ACCOUNT_FIELDS } = require('./accou
 const { createSettingsSync, isSyncPayload } = require('./settingsSync.cjs');
 const { createTimerPush, timerChange } = require('./timerPush.cjs');
 const { APP_ORIGIN, APP_SCHEME, resolveBundlePath } = require('./bundlePath.cjs');
-const { openSettings } = require('./settingsFile.cjs');
+const { openSettings, saveTogether } = require('./settingsFile.cjs');
 const { resolveDataFolder } = require('./dataFolder.cjs');
 const { updatesEnabled, createUpdater } = require('./updater.cjs');
 const valid = require('./ipcValidation.cjs');
@@ -433,21 +433,14 @@ handle('store:set', (_event, data, version) => {
   valid.plainObject(data, 'settings');
   const previousTimer = store.get('activeTimer');
   const sameAccount = accountData.isCurrent(version);
-  for (const [key, value] of Object.entries(data)) {
-    if (!valid.isWritableSettingsKey(key, PROTECTED_SETTINGS)) {
-      // Only notionTokens may write the sign-in and only accountData whose the settings are,
-      // also not through "field.inner" keys.
-      continue;
-    } else if (!sameAccount && accountData.isAccountBound(key)) {
-      // Made while another Notion account was signed in; this isn't the new account's.
-      continue;
-    } else if (value === undefined) {
-      // undefined means "remove this key", used by schema migrations
-      store.delete(key);
-    } else {
-      store.set(key, value);
-    }
-  }
+  const writable = Object.entries(data).filter(([key]) =>
+    // Only notionTokens may write the sign-in and only accountData whose the settings are,
+    // also not through "field.inner" keys.
+    valid.isWritableSettingsKey(key, PROTECTED_SETTINGS) &&
+    // Made while another Notion account was signed in: this isn't the new account's.
+    (sameAccount || !accountData.isAccountBound(key))
+  );
+  saveTogether(store, writable);
   if (sameAccount && 'activeTimer' in data) timerPush.send(timerChange(previousTimer, store.get('activeTimer')));
   return settingsForRenderer();
 });

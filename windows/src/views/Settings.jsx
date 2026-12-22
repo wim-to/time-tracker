@@ -39,6 +39,7 @@ export default function Settings() {
   // Read so the header and the hub are drawn again in the new language when it changes.
   useStore((s) => s.locale);
   const [page, setPage] = useState(null);
+  const accountEpoch = useStore((s) => s.accountEpoch);
   // The card whose page was just left gets the focus back, so the keyboard stays where it was.
   const [returnedFrom, setReturnedFrom] = useState(null);
   const cardRefs = useRef({});
@@ -76,7 +77,7 @@ export default function Settings() {
     const { title, Page } = PAGES[current];
     return (
       <SettingsPage title={t(title)} onBack={goBack}>
-        <Page />
+        <Page key={accountEpoch} />
       </SettingsPage>
     );
   }

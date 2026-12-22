@@ -122,6 +122,25 @@ test('an app writing the same workspace a little differently is not a change', (
   assert.equal(merged.theme, 'dark');
 });
 
+test('settings that only passed through the phone do not win from a change made here', () => {
+  const values = (extraValues) => [{ id: 'p', name: 'Support', pageTitle: '', extraValues }];
+  // As this app writes them, and as the Android app writes the same ones.
+  const pc = { extraProps: [{ name: 'Tags', type: 'multi_select' }, { name: 'Note' }], roundingMinutes: 15, roundingEnabled: true,
+    presets: values({ Tags: ['a', 'b'], Billable: true, Free: false, Count: 3, Note: 'x' }) };
+  const phone = { extraProps: [{ name: 'Tags', type: 'multi_select' }, { name: 'Note', type: 'rich_text' }], roundingMinutes: 15, color: null,
+    presets: values({ Tags: 'a,b', Billable: 'true', Free: 'false', Count: '3', Note: 'x' }) };
+  const base = settings(T1, [ws('a', pc)]);
+  const remote = settings(T3, [ws('a', phone)], { theme: 'dark' });
+  const edited = { ...pc, presets: values({ Tags: ['a', 'c'], Billable: false, Free: false, Count: 4, Note: 'x' }) };
+  const merged = mergeSettings(base, settings(T2, [ws('a', edited)]), remote);
+  assert.deepEqual(merged.workspaces[0].presets, edited.presets);
+  assert.equal(merged.theme, 'dark');
+  assert.equal(sameSettings(base, settings(T3, [ws('a', phone)])), true);
+  // Real changes are still seen.
+  assert.equal(sameSettings(base, settings(T1, [ws('a', edited)])), false);
+  assert.equal(sameSettings(base, settings(T1, [ws('a', { ...phone, extraProps: [{ name: 'Tags', type: 'select' }, { name: 'Note' }] })])), false);
+});
+
 test('sameSettings ignores the date and the order of fields', () => {
   assert.equal(sameSettings({ updatedAt: T1, workspaces: [{ id: 'a', name: 'A' }], theme: 'dark' }, { theme: 'dark', workspaces: [{ name: 'A', id: 'a' }], updatedAt: T2 }), true);
   assert.equal(sameSettings(settings(T1, [ws('a')]), settings(T1, [ws('b')])), false);

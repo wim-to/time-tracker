@@ -84,6 +84,10 @@ let accountEpoch = 0;
 // The reload of the settings after a switch, while it is under way.
 let accountReload = null;
 
+// The last sync that was started, and whether the server's copy is being deleted (deleteSyncedSettings).
+let syncUnderWay = Promise.resolve();
+let deletingSynced = false;
+
 /** Brings stored workspaces up to the current shape (extra fields as objects, rounding in minutes, preset titles). */
 function normalizeWorkspaces(rawWorkspaces) {
   return (rawWorkspaces || []).map((ws) => {
@@ -216,6 +220,8 @@ export const useStore = create((set, get) => ({
   // Settings
   /** False until the stored settings have been read, so the setup screen doesn't flash at start. */
   settingsLoaded: false,
+  /** Changes when another Notion account signs in. Open dialogs hold the previous one's data and close then. */
+  accountEpoch: 0,
   /** The signed-in Notion workspace ({ workspaceName }), or null. The token stays in the main process. */
   notionAccount: null,
   /** True while the browser is open for "Sign in with Notion". */
@@ -393,6 +399,17 @@ export const useStore = create((set, get) => ({
       syncedSettings: oldSyncPage ? null : settings.syncedSettings || null,
     });
 
+    // Signed out elsewhere (Settings) or Notion no longer accepts the sign-in.
+    // Or signed in to another Notion account: its settings replace the previous account's.
+    // Before anything below asks Notion something: the answer can be that the sign-in expired.
+    api.onAuthChanged?.(({ account, reason, accountChanged }) => {
+      if (accountChanged) get().switchedAccount().catch(() => {});
+      set({ notionAccount: account ?? null });
+      if (reason === 'expired') {
+        get().addToast({ type: 'error', message: t('toastSignInExpired'), sticky: true });
+      }
+    });
+
     if (!notionAccount || !workspaces.length) {
       set({ view: 'settings' });
     }
@@ -425,16 +442,6 @@ export const useStore = create((set, get) => ({
     }
 
     get().applyTheme();
-
-    // Signed out elsewhere (Settings) or Notion no longer accepts the sign-in.
-    // Or signed in to another Notion account: its settings replace the previous account's.
-    api.onAuthChanged?.(({ account, reason, accountChanged }) => {
-      if (accountChanged) get().switchedAccount().catch(() => {});
-      set({ notionAccount: account ?? null });
-      if (reason === 'expired') {
-        get().addToast({ type: 'error', message: t('toastSignInExpired'), sticky: true });
-      }
-    });
 
     // Tray preset shortcuts
     if (api.onTrayApplyPreset) {
@@ -494,7 +501,7 @@ export const useStore = create((set, get) => ({
     if (previousInterval) clearInterval(previousInterval);
     recentlyStarted.clear();
     extrasLoadPromise = null;
-    set(emptyAccountState());
+    set({ ...emptyAccountState(), accountEpoch: epoch });
     api.setTimerRunning?.(false);
 
     const reload = (async () => {
@@ -529,14 +536,18 @@ export const useStore = create((set, get) => ({
     get().addToast({ type: 'success', message: t('toastSignedOut') });
   },
 
-  // Bumped whenever a synced field (workspaces/presets, theme, locale, formats,
-  // Notion-action toggles) changes, so syncNow() knows this device has local
-  // edits that need pushing.
-  touchSettingsUpdatedAt: () => {
-    const ts = nextStamp(Date.now(), get().settingsUpdatedAt, get().lastSyncedUpdatedAt);
-    set({ settingsUpdatedAt: ts });
-    api.saveSettings({ settingsUpdatedAt: ts });
+  /**
+   * Changes synced settings (workspaces with their presets, theme, language, formats, the
+   * Notion-action toggles). The date of the change is what tells syncNow() there is something to
+   * send, so it is always stored in the same write as the change. `extra` is saved with it but
+   * isn't synced. The store first, the file after: with the store last, an account switch or a
+   * sync during the write was overwritten with what was there before it.
+   */
+  _saveSynced: async (changes, extra = {}) => {
+    const settingsUpdatedAt = nextStamp(Date.now(), get().settingsUpdatedAt, get().lastSyncedUpdatedAt);
+    set({ ...changes, settingsUpdatedAt });
     get()._syncSoon();
+    await api.saveSettings({ ...changes, ...extra, settingsUpdatedAt });
   },
 
   /** Syncs a moment after the last settings change instead of at the next minute. */
@@ -546,23 +557,28 @@ export const useStore = create((set, get) => ({
     changeSyncTimer.unref?.();
   },
 
-  /**
-   * Takes a changed workspace list. The store first, the file after: with the store last, an
-   * account switch or a sync during the write was overwritten with the list from before it.
-   */
+  /** Takes a changed workspace list. */
   _saveWorkspaces: async (workspaces, extra = {}) => {
     const epoch = accountEpoch;
-    set({ workspaces });
-    get().touchSettingsUpdatedAt();
-    await api.saveSettings({ workspaces, ...extra });
+    await get()._saveSynced({ workspaces }, extra);
     if (epoch === accountEpoch) api.notifySettingsChanged?.();
   },
 
   addWorkspace: (workspace) => get()._saveWorkspaces([...get().workspaces, workspace]),
 
+  /**
+   * Saves a workspace edited in its dialog. That holds the workspace as it was when it opened, and
+   * presets aren't edited there: they stay as they are now, or one that a sync brought in from the
+   * phone meanwhile would be gone. Removed on another device meanwhile: the edit keeps it, as in
+   * a merge. Same as Android.
+   */
   updateWorkspace: async (updatedWorkspace) => {
+    const { workspaces } = get();
+    const known = workspaces.some((w) => w.id === updatedWorkspace.id);
     await get()._saveWorkspaces(
-      get().workspaces.map((w) => (w.id === updatedWorkspace.id ? updatedWorkspace : w))
+      known
+        ? workspaces.map((w) => (w.id === updatedWorkspace.id ? { ...w, ...updatedWorkspace, presets: w.presets || [] } : w))
+        : [...workspaces, updatedWorkspace]
     );
     if (get().selectedWorkspaceId === updatedWorkspace.id) {
       get().selectWorkspace(updatedWorkspace.id);
@@ -596,7 +612,8 @@ export const useStore = create((set, get) => ({
       extraValues: Object.fromEntries(Object.entries(extraValues || {}).filter(([, value]) => !isNotionHostedFile(value))),
     };
     await get()._editPresets(workspaceId, (presets) =>
-      presetId ? presets.map((p) => (p.id === presetId ? preset : p)) : [...presets, preset]
+      // One that was deleted on another device while it was edited here comes back with the edit.
+      presets.some((p) => p.id === preset.id) ? presets.map((p) => (p.id === preset.id ? preset : p)) : [...presets, preset]
     );
   },
 
@@ -626,39 +643,21 @@ export const useStore = create((set, get) => ({
     set({ startWithWindows: value });
   },
 
-  setShowNotionLink: async (value) => {
-    await api.saveSettings({ showNotionLink: value });
-    set({ showNotionLink: value });
-    get().touchSettingsUpdatedAt();
-  },
+  setShowNotionLink: (value) => get()._saveSynced({ showNotionLink: value }),
 
-  setShowArchiveAction: async (value) => {
-    await api.saveSettings({ showArchiveAction: value });
-    set({ showArchiveAction: value });
-    get().touchSettingsUpdatedAt();
-  },
+  setShowArchiveAction: (value) => get()._saveSynced({ showArchiveAction: value }),
 
   setLocale: async (locale) => {
-    await api.saveSettings({ locale });
     setLocale(locale);
-    set({ locale });
+    await get()._saveSynced({ locale });
     // The tray menu is built in the main process and has its own copy of the
     // strings, so it has to be told the language changed.
     api.notifySettingsChanged?.();
-    get().touchSettingsUpdatedAt();
   },
 
-  setDateFormat: async (dateFormat) => {
-    await api.saveSettings({ dateFormat });
-    set({ dateFormat });
-    get().touchSettingsUpdatedAt();
-  },
+  setDateFormat: (dateFormat) => get()._saveSynced({ dateFormat }),
 
-  setTimeFormat: async (timeFormat) => {
-    await api.saveSettings({ timeFormat });
-    set({ timeFormat });
-    get().touchSettingsUpdatedAt();
-  },
+  setTimeFormat: (timeFormat) => get()._saveSynced({ timeFormat }),
 
   // ---- Workspace / project selection ----
 
@@ -1433,10 +1432,17 @@ export const useStore = create((set, get) => ({
   },
 
   stopOtherRunningTimer: async (rt) => {
+    const epoch = accountEpoch;
     const ws = get().workspaces.find((w) => w.id === rt.workspaceId);
     const rm = ws?.roundingMinutes ?? 15;
     const rounding = rm > 0;
-    const rawStart = new Date(rt.startISO);
+    // The list can be a minute old: the start may have been changed since (see _stopActivePage).
+    const dateProp = rt.propertyMap?.timeEntryDateProp;
+    const notionStart = dateProp
+      ? await api.getPageProperties(rt.pageId).then((props) => props?.[dateProp]?.date?.start, () => null)
+      : null;
+    if (epoch !== accountEpoch) return;
+    const rawStart = startForStop(new Date(rt.startISO), notionStart);
     const roundedStart = rounding ? computeStartTime(rawStart, rm) : rawStart;
     const endTime = rounding ? computeEndTime(roundedStart, new Date(), rm) : new Date();
     try {
@@ -1458,10 +1464,9 @@ export const useStore = create((set, get) => ({
   // ---- Theme ----
 
   setTheme: async (theme) => {
-    await api.saveSettings({ theme });
-    set({ theme });
+    const saved = get()._saveSynced({ theme });
     get().applyTheme();
-    get().touchSettingsUpdatedAt();
+    await saved;
   },
 
   applyTheme: () => {
@@ -1505,20 +1510,34 @@ export const useStore = create((set, get) => ({
 
   /** Deletes the copy on the server and stops syncing on this device. */
   deleteSyncedSettings: async () => {
+    if (deletingSynced) return;
+    const epoch = accountEpoch;
+    // No sync while deleting: a push still on its way would put the copy back on the server.
+    deletingSynced = true;
     try {
+      await syncUnderWay;
+      if (epoch !== accountEpoch) return;
       await api.deleteSyncedSettings();
-      await api.saveSettings({ syncEnabled: false, lastSyncedUpdatedAt: undefined, syncedSettings: undefined });
+      if (epoch !== accountEpoch) return;
       set({ syncEnabled: false, lastSyncedUpdatedAt: null, syncedSettings: null, syncError: null });
+      await api.saveSettings({ syncEnabled: false, lastSyncedUpdatedAt: undefined, syncedSettings: undefined });
       get().addToast({ type: 'success', message: t('toastSyncDeleted') });
     } catch (err) {
       get().addToast({ type: 'error', message: errorMessage(err) });
+    } finally {
+      deletingSynced = false;
     }
   },
 
   /** Brings this device and the server in step: lib/syncDecision.js, same rules as Android. */
-  syncNow: async () => {
-    const state = get();
-    if (accountReload || !state.notionAccount || !state.syncEnabled || state.syncing) return;
+  syncNow: () => {
+    const { notionAccount, syncEnabled, syncing } = get();
+    if (accountReload || deletingSynced || !notionAccount || !syncEnabled || syncing) return Promise.resolve();
+    syncUnderWay = get()._sync();
+    return syncUnderWay;
+  },
+
+  _sync: async () => {
     // The server's answer is the settings of the account that asked. If another Notion account
     // signs in while a sync is under way, what comes back must not be taken or sent on as its.
     const epoch = accountEpoch;
@@ -1537,7 +1556,16 @@ export const useStore = create((set, get) => ({
           },
           remote
         );
-        if (decision === 'none') break;
+        if (decision === 'none') {
+          // In step since a version that didn't keep the settings it was in step with: the next
+          // merge needs them to tell who changed or deleted what.
+          if (remote && !local.syncedSettings) {
+            const patch = { syncedSettings: normalizePayload(remote) };
+            set(patch);
+            api.saveSettings(patch);
+          }
+          break;
+        }
         if (decision === 'pull') {
           applySyncPayload(set, get, remote, remote);
           break;
@@ -1565,8 +1593,10 @@ export const useStore = create((set, get) => ({
           // Only "what the server has" moves. A setting changed while the push was under way
           // has a newer settingsUpdatedAt; writing the pushed one over it made that edit look
           // synced, and it was never sent.
-          const patch = { lastSyncedUpdatedAt: updatedAt, syncedSettings: payload };
-          if (get().settingsUpdatedAt === known) patch.settingsUpdatedAt = updatedAt;
+          // The server dates it itself when this PC's clock is wrong.
+          const storedAt = result.payload?.updatedAt ?? updatedAt;
+          const patch = { lastSyncedUpdatedAt: storedAt, syncedSettings: { ...payload, updatedAt: storedAt } };
+          if (get().settingsUpdatedAt === known) patch.settingsUpdatedAt = storedAt;
           else get()._syncSoon();
           set(patch);
           api.saveSettings(patch);

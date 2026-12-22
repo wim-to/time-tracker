@@ -92,7 +92,12 @@ class SettingsSyncer(
                 remoteUpdatedAt = remote?.updatedAt,
             )
             when (decision) {
-                SyncDecision.None -> return
+                SyncDecision.None -> {
+                    // In step since a version that didn't keep the settings it was in step with: the
+                    // next merge needs them to tell who changed or deleted what.
+                    if (remote != null && state.synced == null) store.markPushed(state, remote!!)
+                    return
+                }
                 SyncDecision.Pull -> {
                     val theirs = remote!!
                     if (store.applySynced(state, theirs, theirs)) {
@@ -118,7 +123,8 @@ class SettingsSyncer(
                     val pushed = state.settings.copy(updatedAt = if (usable) known!! else SyncStamp.next(nowMs(), base))
                     val result = syncApi.put(pushed, base)
                     if (result.accepted) {
-                        store.markPushed(state, pushed)
+                        // The server dates it itself when this phone's clock is wrong.
+                        store.markPushed(state, pushed.copy(updatedAt = result.payload?.updatedAt ?: pushed.updatedAt))
                         return
                     }
                     remote = result.payload ?: return

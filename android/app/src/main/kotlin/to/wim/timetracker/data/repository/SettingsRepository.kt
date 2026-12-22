@@ -199,7 +199,14 @@ class SettingsRepository(private val context: Context) : TokenStore, SyncStore {
     suspend fun updateWorkspaces(transform: (List<Workspace>) -> List<Workspace>): List<Workspace> {
         var updated: List<Workspace> = emptyList()
         editSynced { prefs ->
-            updated = transform(workspacesIn(prefs).orEmpty())
+            val stored = workspacesIn(prefs)
+            if (stored == null) {
+                // They can't be read. The list made now isn't based on what the server has, so it
+                // must be merged with that, not sent over it.
+                prefs.remove(LAST_SYNCED_UPDATED_AT_KEY)
+                prefs.remove(SYNCED_SETTINGS_KEY)
+            }
+            updated = transform(stored.orEmpty())
             prefs[WORKSPACES_KEY] = json.encodeToString(updated)
         }
         return updated

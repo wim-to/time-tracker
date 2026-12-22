@@ -83,3 +83,10 @@ test('a sync server that never answers does not keep the app waiting', async () 
   await assert.rejects(sync.get(), /sync server/);
   clearTimeout(keepAlive);
 });
+
+test('an answer that is not the server\'s does not read as "nothing stored"', async () => {
+  for (const answer of [{}, null, 'page', { ok: true }]) {
+    const sync = createSettingsSync({ auth: auth('tok'), serverUrl: SERVER, fetchImpl: server([200, answer]).fetchImpl });
+    await assert.rejects(sync.get());
+  }
+});

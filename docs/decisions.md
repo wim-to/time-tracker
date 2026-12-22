@@ -1,5 +1,14 @@
 # Technical decisions
 
+## 2026-12-22: The server dates settings from a device with a wrong clock
+
+A device whose clock was wrong could never sync: too far ahead was refused, and behind could be. Since
+a push now names the copy it was made on (`base`), its date no longer decides anything, so the server
+takes it and puts its own date on it when the device's can't be right. The apps go on with the date in
+the answer. Pushes without `base` (versions up to 1.12) keep "newest wins" and the old refusal, because
+for them the date is all there is. Rejected: always using the server's time, which would make every
+push look like another device's change to version 1.13.0.
+
 ## 2026-12-21: Settings changed on two devices are merged
 
 Settings sync was "last writer wins" for the whole payload: a preset added on the phone disappeared

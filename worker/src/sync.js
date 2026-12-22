@@ -7,7 +7,9 @@
 //                    new or newer, 409 { accepted: false, payload: <stored> }. `base` is the
 //                    updatedAt of the stored copy the app's edits were made on (null: none). When
 //                    another copy is stored by now, that is a 409 too, whatever the dates say, and
-//                    the app merges the two. Older app versions don't send it.
+//                    the app merges the two. When it is still the stored copy, the settings are
+//                    taken whatever the device's clock says; the answer has the date they were
+//                    stored under. Older app versions don't send it: newer wins.
 //  DELETE /settings  → { deleted: true }
 //
 // Every request carries the app's Notion token (Authorization: Bearer). The worker asks Notion
@@ -79,6 +81,16 @@ export const CLOCK_SKEW_MS = 10 * 60 * 1000;
 /** True when `updatedAt` lies further in the future than a slightly fast clock explains. */
 const isFromTheFuture = (updatedAt, now) => !(Date.parse(updatedAt) <= now + CLOCK_SKEW_MS);
 
+/**
+ * The date to store accepted settings under: the device's own, unless its clock is wrong. Then
+ * the server's time, or just after the copy it replaces, so every other device sees a new copy.
+ */
+function storedDate(updatedAt, replaced, now) {
+  let date = isFromTheFuture(updatedAt, now) ? new Date(now).toISOString() : updatedAt;
+  if (replaced && !isFromTheFuture(replaced, now) && date <= replaced) date = new Date(Date.parse(replaced) + 1).toISOString();
+  return date;
+}
+
 /** A payload worth storing: an object with an ISO `updatedAt` and a `workspaces` list of objects. */
 export function isValidPayload(payload) {
   return (
@@ -94,7 +106,7 @@ export function isValidPayload(payload) {
 
 /**
  * One request against one user's stored settings. `storage` has get/put/delete (a Durable
- * Object's storage, or a Map-like fake in tests). Newer `updatedAt` wins, as in the apps.
+ * Object's storage, or a Map-like fake in tests).
  */
 export async function settingsOperation(storage, method, body, now = Date.now()) {
   if (method === 'GET') {
@@ -109,14 +121,20 @@ export async function settingsOperation(storage, method, body, now = Date.now())
   if (method === 'PUT') {
     const payload = body?.payload;
     if (!isValidPayload(payload)) return json(400, { error: 'invalid_payload' });
-    // "Newer wins" trusts the devices' clocks. A date far ahead (a PC set to the wrong year) would
-    // win from every later change of every other device, so it is refused, and one that was stored
-    // before this check gives way to the next push.
-    if (isFromTheFuture(payload.updatedAt, now)) return json(400, { error: 'clock_ahead' });
     const stored = await storage.get(STORAGE_KEY);
-    const base = body.base;
-    const changedSince = base !== undefined && stored?.updatedAt !== base;
-    if (stored && !isFromTheFuture(stored.updatedAt, now) && (changedSince || stored.updatedAt >= payload.updatedAt)) {
+    if (body.base !== undefined) {
+      // The app says which copy its changes were made on, so the devices' clocks don't matter:
+      // that copy is still the stored one, or the app merges first.
+      if (stored && stored.updatedAt !== body.base) return json(409, { accepted: false, payload: stored });
+      const accepted = { ...payload, updatedAt: storedDate(payload.updatedAt, stored?.updatedAt, now) };
+      await storage.put(STORAGE_KEY, accepted);
+      return json(200, { accepted: true, payload: accepted });
+    }
+    // Older app versions: "newer wins", which trusts the devices' clocks. A date far ahead (a PC
+    // set to the wrong year) would win from every later change of every other device, so it is
+    // refused, and one that was stored before this check gives way to the next push.
+    if (isFromTheFuture(payload.updatedAt, now)) return json(400, { error: 'clock_ahead' });
+    if (stored && !isFromTheFuture(stored.updatedAt, now) && stored.updatedAt >= payload.updatedAt) {
       return json(409, { accepted: false, payload: stored });
     }
     await storage.put(STORAGE_KEY, payload);

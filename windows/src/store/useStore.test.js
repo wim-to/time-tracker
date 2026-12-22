@@ -987,3 +987,107 @@ test('picking another timer first sends the edits typed for the one on screen', 
     useStore.setState({ timer: { running: false, notionPageId: null } });
   }
 });
+
+// ---- Second audit round ----
+
+test('a synced setting is saved together with the date that gets it sent', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { log } = quietApi();
+  useStore.setState(idleState({ workspaces: [wsOf('a')], syncEnabled: false, settingsUpdatedAt: T1, lastSyncedUpdatedAt: T1 }));
+  const s = useStore.getState();
+  const changes = [
+    ['workspaces', () => s.updateWorkspace(wsOf('a', { name: 'New' }))],
+    ['theme', () => s.setTheme('dark')],
+    ['locale', () => s.setLocale('en')],
+    ['dateFormat', () => s.setDateFormat('ymd')],
+    ['timeFormat', () => s.setTimeFormat('24h')],
+    ['showNotionLink', () => s.setShowNotionLink(false)],
+    ['showArchiveAction', () => s.setShowArchiveAction(false)],
+  ];
+  for (const [field, change] of changes) {
+    log.saved.length = 0;
+    await change();
+    const writes = log.saved.filter((d) => field in d || 'settingsUpdatedAt' in d);
+    assert.equal(writes.length, 1, field);
+    assert.ok(field in writes[0] && writes[0].settingsUpdatedAt > T1, field);
+  }
+});
+
+test('saving the workspace dialog keeps presets that came in from the phone while it was open', async () => {
+  const { useStore } = await import('./useStore.js');
+  quietApi();
+  const preset = { id: 'p', name: 'Phone', extraValues: {} };
+  useStore.setState(idleState({ syncEnabled: false, workspaces: [wsOf('a', { presets: [preset] })] }));
+  await useStore.getState().updateWorkspace(wsOf('a', { name: 'Renamed', presets: [] }));
+  assert.deepEqual(useStore.getState().workspaces.map((w) => [w.name, w.presets]), [['Renamed', [preset]]]);
+  // Removed on the phone meanwhile: the edit keeps it.
+  useStore.setState({ workspaces: [] });
+  await useStore.getState().updateWorkspace(wsOf('a', { name: 'Again' }));
+  assert.deepEqual(useStore.getState().workspaces.map((w) => w.name), ['Again']);
+});
+
+test('a push is remembered under the date the server stored it with', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api, log } = quietApi();
+  api.getSyncedSettings = async () => ({ updatedAt: T1, workspaces: [wsOf('a')] });
+  api.putSyncedSettings = async (payload) => ({ accepted: true, payload: { ...payload, updatedAt: T2 } });
+  useStore.setState(idleState({ workspaces: [wsOf('a', { name: 'New' })], settingsUpdatedAt: '2031-01-01T00:00:00.000Z', lastSyncedUpdatedAt: T1, syncedSettings: { updatedAt: T1, workspaces: [wsOf('a')] } }));
+  await useStore.getState().syncNow();
+  const s = useStore.getState();
+  assert.deepEqual([s.settingsUpdatedAt, s.lastSyncedUpdatedAt, s.syncedSettings.updatedAt], [T2, T2, T2]);
+  assert.equal(log.saved.at(-1).settingsUpdatedAt, T2);
+});
+
+test('after updating from a version without a common copy, the first sync keeps one, so deletes stay deleted', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api, log } = quietApi();
+  const server = fakeServer(api, { updatedAt: T1, workspaces: [wsOf('a'), wsOf('b')], theme: 'auto' });
+  useStore.setState(idleState({ workspaces: [wsOf('a'), wsOf('b')], theme: 'auto', settingsUpdatedAt: T1, lastSyncedUpdatedAt: T1 }));
+  await useStore.getState().syncNow();
+  assert.equal(log.saved.at(-1).syncedSettings.updatedAt, T1);
+  // Deleted here while the phone changed the theme.
+  useStore.setState({ workspaces: [wsOf('a')], settingsUpdatedAt: T3 });
+  server.stored = { ...server.stored, updatedAt: T2, theme: 'dark' };
+  await useStore.getState().syncNow();
+  assert.deepEqual(server.stored.workspaces.map((w) => w.id), ['a']);
+  assert.equal(server.stored.theme, 'dark');
+});
+
+test('deleting the synced copy waits for a push that is on its way', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api } = quietApi();
+  const order = [];
+  let arrive;
+  api.getSyncedSettings = async () => null;
+  api.putSyncedSettings = (payload) => new Promise((resolve) => { arrive = () => { order.push('put'); resolve({ accepted: true, payload }); }; });
+  api.deleteSyncedSettings = async () => { order.push('delete'); };
+  useStore.setState(idleState({ workspaces: [wsOf('a')], settingsUpdatedAt: T2, lastSyncedUpdatedAt: null }));
+  const sync = useStore.getState().syncNow();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const removal = useStore.getState().deleteSyncedSettings();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  arrive();
+  await Promise.all([sync, removal]);
+  assert.deepEqual(order, ['put', 'delete']);
+  const s = useStore.getState();
+  assert.deepEqual([s.syncEnabled, s.lastSyncedUpdatedAt, s.syncedSettings], [false, null, null]);
+});
+
+test('stopping a timer from the list keeps a start that was changed in Notion meanwhile', async () => {
+  const { useStore } = await import('./useStore.js');
+  const { api } = quietApi();
+  const { toNotionDateTime } = await import('../lib/format.js');
+  const stopped = [];
+  api.stopTimeEntry = async (params) => { stopped.push(params); };
+  const changed = new Date(Date.now() - 3 * 3600e3);
+  changed.setSeconds(0, 0);
+  api.getPageProperties = async () => ({ Date: { date: { start: toNotionDateTime(changed) } } });
+  useStore.setState(idleState({ workspaces: [wsOf('a', { roundingMinutes: 0 })] }));
+  const timer = { pageId: 'x', workspaceId: 'a', startISO: new Date(Date.now() - 3600e3).toISOString(), propertyMap: { timeEntryDateProp: 'Date' } };
+  await useStore.getState().stopOtherRunningTimer(timer);
+  assert.equal(stopped[0].startISO, toNotionDateTime(changed));
+  // Not readable: the start from the list.
+  api.getPageProperties = async () => { throw new Error('offline'); };
+  await useStore.getState().stopOtherRunningTimer(timer);
+  assert.equal(stopped[1].startISO, toNotionDateTime(new Date(timer.startISO)));
+});

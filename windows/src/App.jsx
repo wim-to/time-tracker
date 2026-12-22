@@ -7,6 +7,7 @@ import Toasts from './components/Toasts.jsx';
 export default function App() {
   const view = useStore((s) => s.view);
   const init = useStore((s) => s.init);
+  const accountEpoch = useStore((s) => s.accountEpoch);
 
   useEffect(() => {
     init();
@@ -29,7 +30,7 @@ export default function App() {
 
   return (
     <div className="h-full flex flex-col">
-      {view === 'settings' ? <Settings /> : <Timer />}
+      {view === 'settings' ? <Settings /> : <Timer key={accountEpoch} />}
       <Toasts />
     </div>
   );
