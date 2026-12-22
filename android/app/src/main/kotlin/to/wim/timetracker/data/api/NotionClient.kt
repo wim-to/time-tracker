@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonObject
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
@@ -67,7 +68,7 @@ class NotionClient {
             .header("Authorization", "Bearer $token")
             .header("Notion-Version", NOTION_VERSION)
             .header("Content-Type", "application/json")
-            .method(method, reqBody?.toRequestBody(JSON))
+            .method(method, reqBody?.toRequestBody(JSON)?.let { if (repeatable) it else SentOnce(it) })
             .build()
 
         var renewed = false
@@ -365,6 +366,17 @@ class NotionClient {
 internal fun dateStartOf(properties: JsonObject, dateProp: String): String? {
     if (dateProp.isBlank()) return null
     return properties.objOrNull(dateProp)?.objOrNull("date")?.stringOrNull("start")
+}
+
+/**
+ * A body the HTTP library doesn't send a second time by itself when the connection breaks: Notion
+ * may have the first one already, and would make two entries.
+ */
+internal class SentOnce(private val body: RequestBody) : RequestBody() {
+    override fun contentType() = body.contentType()
+    override fun contentLength() = body.contentLength()
+    override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+    override fun isOneShot() = true
 }
 
 /** The entry's times and status as Notion has them now; null where there is none. */

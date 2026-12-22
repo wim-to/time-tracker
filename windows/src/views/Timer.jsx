@@ -104,6 +104,8 @@ export default function Timer() {
   // Reload running timers and recent entries on every state transition
   const timerRunning = timer.running;
   useEffect(() => {
+    // The picked time was for one timer only; the next one starts now again.
+    if (timerRunning) setPickedStart('');
     loadRunningTimers();
     loadRecentEntries();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -189,9 +191,7 @@ export default function Timer() {
           >
             <button
               onClick={async () => {
-                const started = await startTimer(pickedStart ? timeOnDate(new Date(), pickedStart) : undefined);
-                // The picked time was for this timer only; the next one starts now again.
-                if (started) setPickedStart('');
+                await startTimer(pickedStart ? timeOnDate(new Date(), pickedStart) : undefined);
               }}
               disabled={!canStart || isStarting}
               className={`${actionButton} ${
@@ -281,9 +281,6 @@ export default function Timer() {
             onCancel={cancelDelete}
           />
         )}
-        {deletedPageInfo && (
-          <DeletedPageDialog info={deletedPageInfo} onDismiss={dismissDeletedPage} />
-        )}
       </div>
     );
   }
@@ -292,6 +289,9 @@ export default function Timer() {
     <>
       {content}
 
+      {deletedPageInfo && (
+        <DeletedPageDialog info={deletedPageInfo} onDismiss={dismissDeletedPage} />
+      )}
       {showAlreadyRunningWarning && (
         <div className={`${dialogBackdrop} z-50`} role="dialog" aria-modal="true" aria-labelledby="already-running-title">
           <div className={`${dialog} flex flex-col gap-3`}>
@@ -445,7 +445,6 @@ function RunningView({
   const extraValues = useStore((s) => s.extraValues);
   const updateTimerDetails = useStore((s) => s.updateTimerDetails);
   const stopTimer = useStore((s) => s.stopTimer);
-  const checkRequiredBeforeStop = useStore((s) => s.checkRequiredBeforeStop);
   const updateStartTime = useStore((s) => s.updateStartTime);
   const workspaces = useStore((s) => s.workspaces);
   const signedIn = useStore((s) => !!s.notionAccount);
@@ -557,6 +556,7 @@ function RunningView({
     // Another timer is shown (the old one's edits were sent when it was picked): start from its values.
     cancelPendingExtras();
     cancelPendingDescription();
+    setEndInput('');
     const typed = typedAtStart();
     if (typed) {
       useStore.setState({ typedWhileStarting: null });
@@ -644,8 +644,13 @@ function RunningView({
   useEffect(() => {
     setPendingEditsFlusher(() => flushPendingEditsRef.current());
     setPendingEditsSender(() => sendPendingEditsRef.current());
-    // What is on screen, for the store's required-field check before stopping.
-    setPendingEditsReader(() => ({ description: localDescRef.current, extraValues: localExtrasRef.current }));
+    // What is on screen, for the store's required-field check before stopping, and the end time in
+    // the End time field: a stop that failed leaves it there, and the next try must still use it.
+    setPendingEditsReader(() => ({
+      description: localDescRef.current,
+      extraValues: localExtrasRef.current,
+      end: pickedEndRef.current(),
+    }));
     return () => {
       setPendingEditsFlusher(null);
       setPendingEditsSender(null);
@@ -653,22 +658,23 @@ function RunningView({
     };
   }, []);
 
-  const handleStop = async (manualEnd = null) => {
-    // The same check as the tray's "Stop timer" and "Stop and start new" (in the store).
-    if (!checkRequiredBeforeStop()) return;
-    if (!(await flushPendingEdits())) return;
-    stopTimer(manualEnd);
-  };
+  // The end time in the End time field, or null while it is empty.
+  const pickedEnd = () => (endInput ? timeOnDate(timer.rawStart, endInput) : null);
+  const pickedEndRef = useRef(pickedEnd);
+  pickedEndRef.current = pickedEnd;
 
-  const commitEnd = () => {
-    if (!endInput) return;
-    const endDate = timeOnDate(timer.rawStart, endInput);
-    if (endDate < timer.rawStart) {
-      setPendingEndTime(endDate);
+  // Leaving the End time field with a time in it stops the timer, and so does the Stop button.
+  const handleStop = () => {
+    const end = pickedEnd();
+    if (end && end < timer.rawStart) {
+      setPendingEndTime(end);
       setShowTimeErrorModal(true);
     } else {
-      handleStop(endDate);
+      stopTimer(end);
     }
+  };
+  const commitEnd = () => {
+    if (endInput) handleStop();
   };
 
   const blurOnEnter = (e) => {
@@ -691,7 +697,7 @@ function RunningView({
           workspace={<WorkspaceField workspaces={workspaces} selectedId={selectedWorkspaceId} fallbackName={workspaceName} />}
         >
           <button
-            onClick={() => handleStop()}
+            onClick={handleStop}
             disabled={isStopping || flushingStop}
             className={`${actionButton} bg-red-600 hover:bg-red-700 active:bg-red-800 text-white disabled:opacity-50`}
           >
@@ -814,7 +820,7 @@ function RunningView({
                 onClick={() => {
                   setShowTimeErrorModal(false);
                   const nextDayDate = addDays(pendingEndTime, 1);
-                  handleStop(nextDayDate);
+                  stopTimer(nextDayDate);
                   setEndInput('');
                   setPendingEndTime(null);
                 }}

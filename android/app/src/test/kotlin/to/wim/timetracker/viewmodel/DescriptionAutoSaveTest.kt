@@ -1,5 +1,6 @@
 package to.wim.timetracker.viewmodel
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,5 +27,12 @@ class DescriptionAutoSaveTest {
     fun `an emptied field is not saved while typing`() {
         assertFalse(DescriptionAutoSave.shouldSave("", "Meeting"))
         assertFalse(DescriptionAutoSave.shouldSave("   ", "Meeting"))
+    }
+
+    @Test
+    fun `a description changed on Windows replaces the field unless the user typed something`() {
+        assertEquals("New", DescriptionAutoSave.draftAfterChange("Old", before = "Old", saved = "New", typing = true))
+        assertEquals("Old and more", DescriptionAutoSave.draftAfterChange("Old and more", before = "Old", saved = "New", typing = true))
+        assertEquals("New", DescriptionAutoSave.draftAfterChange("Old and more", before = "Old", saved = "New", typing = false))
     }
 }

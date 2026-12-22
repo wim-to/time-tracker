@@ -6,6 +6,7 @@ import to.wim.timetracker.data.api.AuthServer
 import to.wim.timetracker.data.api.NotionAuth
 import to.wim.timetracker.data.api.Pkce
 import to.wim.timetracker.data.api.TokenResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -116,10 +117,19 @@ class NotionSession(
                     _events.emit(SessionEvent.SignInFailed("account_unknown"))
                     return
                 }
-                val accountChanged = whileNotSyncing {
-                    val changed = accountData?.let { AccountSwitch.onSignIn(it, signedIn) } ?: false
-                    save(result.tokens, previous = null)
-                    changed
+                val accountChanged = try {
+                    whileNotSyncing {
+                        val changed = accountData?.let { AccountSwitch.onSignIn(it, signedIn) { store.saveSession(null) } } ?: false
+                        save(result.tokens, previous = null)
+                        changed
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // E.g. the storage is full. The previous sign-in may be gone already; the screens must say so.
+                    if (store.loadSession() == null) signOut()
+                    _events.emit(SessionEvent.SignInFailed(e.message ?: "storage"))
+                    return
                 }
                 _events.emit(SessionEvent.SignedIn(_account.value?.workspaceName.orEmpty(), accountChanged))
             }

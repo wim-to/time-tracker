@@ -51,4 +51,14 @@ class StopStartTest {
         // It couldn't be read: the stop goes on, and says what is wrong.
         assertFalse(StopStart.alreadyStopped(null, "Running"))
     }
+
+    @Test
+    fun `rounding moves both ends to the nearest step and keeps at least one`() {
+        val start = ms("2026-12-04T09:07:00.000+01:00")
+        assertEquals(start to start + 60_000, StopStart.rounded(start, start + 60_000, 0))
+        assertEquals(
+            ms("2026-12-04T09:00:00.000+01:00") to ms("2026-12-04T09:15:00.000+01:00"),
+            StopStart.rounded(start, start + 60_000, 15),
+        )
+    }
 }

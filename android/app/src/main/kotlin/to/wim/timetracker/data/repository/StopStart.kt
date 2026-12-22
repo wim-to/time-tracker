@@ -24,6 +24,15 @@ object StopStart {
         return if (sameMinute) localStartMs else fromNotion
     }
 
+    /** The start and end a stop writes, rounded to [minutes] (0: not at all) and at least that long. */
+    fun rounded(startMs: Long, endMs: Long, minutes: Int): Pair<Long, Long> {
+        if (minutes <= 0) return startMs to endMs
+        val interval = minutes * MINUTE_MS
+        fun nearest(ms: Long) = Math.round(ms.toDouble() / interval) * interval
+        val start = nearest(startMs)
+        return start to maxOf(nearest(endMs), start + interval)
+    }
+
     /**
      * Whether the entry was already stopped on another device or in Notion: it has an end time and
      * no longer the [running] status. Stopping it again would replace that end time with now.

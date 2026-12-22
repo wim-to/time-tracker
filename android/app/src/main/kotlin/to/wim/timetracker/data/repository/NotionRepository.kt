@@ -116,6 +116,16 @@ class NotionRepository(
 
     suspend fun deletePage(pageId: String) = client.deletePage(auth, pageId)
 
+    /** The calls [EntryWriter] makes. */
+    fun entryPages(): EntryPages = object : EntryPages {
+        override suspend fun state(pageId: String, propertyMap: PropertyMap) = fetchEntryState(pageId, propertyMap)
+
+        override suspend fun update(pageId: String, properties: Map<String, Any?>) = updatePageProperties(pageId, properties)
+
+        override suspend fun stop(pageId: String, startISO: String, endISO: String, propertyMap: PropertyMap) =
+            stopTimeEntry(pageId, startISO, endISO, propertyMap)
+    }
+
     companion object {
         /** How long a cached schema/option list counts as fresh. */
         private const val CACHE_TTL_MS = 60_000L

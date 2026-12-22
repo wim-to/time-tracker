@@ -1,5 +1,25 @@
 # Technical decisions
 
+## 2026-12-22: One place writes an entry's start and end, and it writes nothing it can't check
+
+Three audit rounds in a row found times ending up on the wrong entry or replacing each other. Each
+way of stopping or changing a timer had its own order and checks, and looked up the timer on screen
+again after waiting for Notion. Both apps now have one writer (`docs/architecture.md`, "Stop"): the
+entry is fixed at the click and writes go out one at a time. On Android the notification uses it too.
+
+This replaces part of the choice of 2026-12-04 below, "stopping never depends on the extra request".
+When the entry can't be read, a stop now fails and can be retried, instead of possibly replacing an
+end time set on another device. In practice Notion can't be reached at all then, and the stop would
+have failed anyway. Rejected: a version number per entry in Notion, which would need another property
+in the user's database.
+
+## 2026-12-22: A device without workspaces leaves an empty sync server empty
+
+A new device on which only a theme was picked uploaded its empty list when the synced settings had
+just been deleted, and the devices that were still in step took it over. It now waits until it has a
+workspace. The lasting solution, an id for each copy on the server, would change what the server
+stores and was left out.
+
 ## 2026-12-22: Theme, language and formats go along with the Notion account, on both apps
 
 They used to stay with the device when another Notion account signed in. They are synced, though, so

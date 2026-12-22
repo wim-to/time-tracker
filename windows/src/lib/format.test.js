@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fallbackDescription, isFallbackDescription, formatDateStr, addDays, nearestTime } from './format.js';
+import { fallbackDescription, isFallbackDescription, formatDateStr, addDays, nearestTime, parseNotionDate } from './format.js';
 
 const jun11 = new Date(2026, 5, 11, 14, 30);
 
@@ -60,4 +60,9 @@ test('a changed start lands on the day around midnight that is meant', () => {
     [at(11, 23, 50), '23:20', at(11, 23, 20)],
   ];
   for (const [start, typed, expected] of cases) assert.deepEqual(nearestTime(start, typed), expected, `${start} ${typed}`);
+});
+
+test('a date without a time is that day here, not in UTC', () => {
+  assert.equal(parseNotionDate('2026-12-22').getTime(), new Date(2026, 11, 22).getTime());
+  assert.equal(parseNotionDate('2026-12-22T09:30:00.000+01:00').toISOString(), '2026-12-22T08:30:00.000Z');
 });

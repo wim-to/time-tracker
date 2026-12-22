@@ -2,6 +2,7 @@ package to.wim.timetracker.data.repository
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
@@ -124,7 +125,8 @@ class SettingsRepository(private val context: Context) : TokenStore, SyncStore {
     }
 
     override fun saveSession(session: StoredSession?) {
-        encryptedPrefs.edit().apply {
+        // On disk before anything else happens: the switch to another account's data relies on it.
+        val saved = encryptedPrefs.edit().apply {
             remove(LEGACY_API_KEY)
             if (session == null) {
                 remove(ACCESS_TOKEN)
@@ -137,7 +139,8 @@ class SettingsRepository(private val context: Context) : TokenStore, SyncStore {
                 putString(WORKSPACE_NAME, session.workspaceName)
                 putString(WORKSPACE_ID, session.workspaceId)
             }
-        }.apply()
+        }.commit()
+        if (!saved) Log.w("SettingsRepository", "Could not store the Notion sign-in")
     }
 
     override fun loadPendingVerifier(): String? = encryptedPrefs.getString(PENDING_VERIFIER, null)
@@ -266,9 +269,15 @@ class SettingsRepository(private val context: Context) : TokenStore, SyncStore {
         }
     }
 
-    suspend fun clearActiveTimer() {
+    /**
+     * The entry [pageId] no longer runs. Another timer that was stored meanwhile stays, so this
+     * looks and clears in one go.
+     */
+    suspend fun clearActiveTimer(pageId: String) {
         context.dataStore.edit { prefs ->
-            prefs[ACTIVE_TIMER_KEY] = ""
+            val stored = prefs[ACTIVE_TIMER_KEY]?.takeIf { it.isNotBlank() } ?: return@edit
+            val timer = runCatching { json.decodeFromString<ActiveTimer>(stored) }.getOrNull()
+            if (timer == null || timer.notionPageId == pageId) prefs[ACTIVE_TIMER_KEY] = ""
         }
     }
 

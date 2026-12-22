@@ -213,7 +213,13 @@ function createNotionSession({
       const session = sessionFrom(data);
       await beforeSignIn(session);
       newGeneration();
-      tokens.set(session);
+      try {
+        tokens.set(session);
+      } catch (error) {
+        // E.g. the disk is full. The previous sign-in can be gone already: the UI has to know.
+        if (!tokens.get()) onChange('signedOut');
+        throw error;
+      }
       handOut(session.accessToken);
       onChange('signedIn');
       return account();

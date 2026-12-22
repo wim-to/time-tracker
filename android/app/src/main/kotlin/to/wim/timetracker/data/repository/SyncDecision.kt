@@ -33,12 +33,13 @@ enum class SyncDecision {
         /**
          * A device that never synced and has no workspaces always takes the server's settings, also
          * when its theme or language was already changed: pushing its empty list would wipe the
-         * other devices.
+         * other devices. For the same reason it leaves an empty server empty: the copy there may
+         * just have been deleted, and devices that were in step with it still have their workspaces.
          */
         fun of(settingsUpdatedAt: String?, lastSyncedUpdatedAt: String?, hasSettings: Boolean, remoteUpdatedAt: String?): SyncDecision {
             val localAt = settingsUpdatedAt?.takeIf { it.isNotEmpty() }
             val syncedAt = lastSyncedUpdatedAt?.takeIf { it.isNotEmpty() }
-            if (remoteUpdatedAt == null) return if (localAt != null || hasSettings) Push else None
+            if (remoteUpdatedAt == null) return if (syncedAt != null || hasSettings) Push else None
             if (syncedAt == null && !hasSettings) return Pull
             val changedHere = if (localAt != null) localAt != syncedAt else hasSettings
             if (startedAgain(syncedAt, remoteUpdatedAt)) return Merge

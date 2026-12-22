@@ -447,13 +447,21 @@ test('a stop writes the start Notion has now, not an older one held here', async
   assert.equal(log.stopped[0].startISO, toNotionDateTime(hoursAgo(3)));
   assert.equal(useStore.getState().timer.running, false);
 
-  // Notion can't be read: the stop still goes through with the start held here.
+  // Notion can't be read: whether the entry was already stopped elsewhere is unknown, so nothing
+  // is written, the timer keeps running and the message offers to try again.
   api.getPageProperties = async () => { throw new Error('Network error reaching Notion'); };
   useStore.setState(runningState({ workspaces: [ws], extraFieldDefs: [], extraValues: {} }));
-  const held = useStore.getState().timer.rawStart;
   await useStore.getState().stopTimer();
+  assert.equal(log.stopped.length, 1);
+  assert.equal(useStore.getState().timer.running, true);
+  const failed = useStore.getState().toasts.find((toast) => toast.stopOf);
+  // Try again, now that Notion answers: the start held here, as Notion has it.
+  const held = useStore.getState().timer.rawStart;
+  api.getPageProperties = async () => ({ Date: { date: { start: toNotionDateTime(held), end: null } } });
+  await failed.action.run();
   assert.equal(log.stopped.length, 2);
   assert.equal(log.stopped[1].startISO, toNotionDateTime(held));
+  assert.equal(useStore.getState().timer.running, false);
 
   // A manual end before the start Notion has now is refused, as before the start held here.
   api.getPageProperties = async () => ({ Date: { date: { start: toNotionDateTime(hoursAgo(1)), end: null } } });
@@ -1086,10 +1094,11 @@ test('stopping a timer from the list keeps a start that was changed in Notion me
   const timer = { pageId: 'x', workspaceId: 'a', startISO: new Date(Date.now() - 3600e3).toISOString(), propertyMap: { timeEntryDateProp: 'Date' } };
   await useStore.getState().stopOtherRunningTimer(timer);
   assert.equal(stopped[0].startISO, toNotionDateTime(changed));
-  // Not readable: the start from the list.
+  // Not readable: it may have been stopped elsewhere by now, so nothing is written.
   api.getPageProperties = async () => { throw new Error('offline'); };
   await useStore.getState().stopOtherRunningTimer(timer);
-  assert.equal(stopped[1].startISO, toNotionDateTime(new Date(timer.startISO)));
+  assert.equal(stopped.length, 1);
+  assert.equal(useStore.getState().toasts.at(-1).type, 'error');
 });
 
 // ---- Changes on their way while something else happens ----

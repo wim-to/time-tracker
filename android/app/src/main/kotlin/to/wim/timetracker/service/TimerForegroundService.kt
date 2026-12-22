@@ -14,8 +14,9 @@ import to.wim.timetracker.R
 import to.wim.timetracker.data.models.ActiveTimer
 import to.wim.timetracker.data.models.PropertyMap
 import to.wim.timetracker.data.models.Workspace
+import to.wim.timetracker.data.repository.EntryResult
+import to.wim.timetracker.data.repository.EntryToWrite
 import to.wim.timetracker.data.repository.StopRequirements
-import to.wim.timetracker.data.repository.StopStart
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -41,6 +42,7 @@ class TimerForegroundService : Service() {
         const val EXTRA_DATE_PROP = "extra_date_prop"
         const val EXTRA_STATUS_PROP = "extra_status_prop"
         const val EXTRA_STATUS_DONE = "extra_status_done"
+        const val EXTRA_STATUS_RUNNING = "extra_status_running"
         const val EXTRA_WORKSPACE_COLOR = "extra_workspace_color"
 
         fun buildStartIntent(
@@ -61,6 +63,7 @@ class TimerForegroundService : Service() {
             putExtra(EXTRA_DATE_PROP, timer.propertyMap.timeEntryDateProp)
             putExtra(EXTRA_STATUS_PROP, timer.propertyMap.timeEntryStatusProp)
             putExtra(EXTRA_STATUS_DONE, timer.propertyMap.timeEntryStatusDone)
+            putExtra(EXTRA_STATUS_RUNNING, timer.propertyMap.timeEntryStatusRunning)
             putExtra(EXTRA_WORKSPACE_COLOR, workspaceColor)
         }
     }
@@ -74,6 +77,7 @@ class TimerForegroundService : Service() {
     private var roundingMinutes: Int = 15
     private var workspaceColor: String? = null
     private var propertyMap: PropertyMap = PropertyMap()
+    private var rawStart: String = ""
     private var startMillis: Long = 0L
     /** Set when a Stop from the notification could not reach Notion. */
     private var stopFailed: Boolean = false
@@ -154,10 +158,11 @@ class TimerForegroundService : Service() {
                     timeEntryTitleProp = intent.getStringExtra(EXTRA_TITLE_PROP) ?: "",
                     timeEntryDateProp = intent.getStringExtra(EXTRA_DATE_PROP) ?: "",
                     timeEntryStatusProp = intent.getStringExtra(EXTRA_STATUS_PROP) ?: "",
-                    timeEntryStatusDone = intent.getStringExtra(EXTRA_STATUS_DONE) ?: ""
+                    timeEntryStatusDone = intent.getStringExtra(EXTRA_STATUS_DONE) ?: "",
+                    timeEntryStatusRunning = intent.getStringExtra(EXTRA_STATUS_RUNNING) ?: ""
                 )
 
-                val rawStart = intent.getStringExtra(EXTRA_RAW_START) ?: ""
+                rawStart = intent.getStringExtra(EXTRA_RAW_START) ?: ""
                 // A start the app can't read (a date without a time, set by hand in Notion) must not
                 // crash the service, which would then crash again on every launch.
                 startMillis = runCatching { parseIso(rawStart) }.getOrElse { System.currentTimeMillis() }
@@ -211,9 +216,12 @@ class TimerForegroundService : Service() {
         handler.removeCallbacks(ticker)
         stopFailed = false
         stopRefused = false
+        // This entry, also when the notification shows another timer before the stop is done.
+        val pageId = pageId
+        val entry = EntryToWrite(pageId, propertyMap, rawStart, roundingMinutes = roundingMinutes)
+        val tappedAt = System.currentTimeMillis()
         serviceScope.launch {
             val app = application as TimeTrackerApp
-            val pageId = pageId
             if (pageId.isNotBlank()) {
                 // The Stop button opens the app while something required is missing, but the
                 // notification on screen can be a moment behind: check what is stored now.
@@ -233,44 +241,17 @@ class TimerForegroundService : Service() {
                     return@launch
                 }
 
-                // The start may have been changed on another device or in Notion: read it
-                // again, so the stop doesn't put the old one back (same as the Stop button).
-                val entry = if (propertyMap.timeEntryDateProp.isBlank()) null else {
-                    runCatching { app.notionRepository.fetchEntryState(pageId, propertyMap) }.getOrNull()
-                }
-                // A start changed on this phone that Notion never got is the right one.
-                val notionStart = if (stored?.startUnsaved == true) stored.rawStart else entry?.start
-
-                val rounding = roundingMinutes
-                val rawStartMs = StopStart.resolve(startMillis, notionStart)
-                val startMs = if (rounding == 0) rawStartMs else roundToNearest(rawStartMs, rounding)
-                val nowMs = System.currentTimeMillis()
-                val endMs = if (rounding == 0) nowMs
-                else {
-                    val minEnd = startMs + rounding * 60_000L
-                    val rounded = roundToNearest(nowMs, rounding)
-                    if (rounded < minEnd) minEnd else rounded
-                }
-                val startISO = toNotionDateTime(startMs)
-                val endISO = toNotionDateTime(endMs)
-
-                val stopped = runCatching {
-                    // Stopped on another device or in Notion: the end time it got there stays.
-                    if (StopStart.alreadyStopped(entry, propertyMap.timeEntryStatusRunning)) return@runCatching
-                    app.notionRepository.stopTimeEntry(
-                        pageId = pageId,
-                        startISO = startISO,
-                        endISO = endISO,
-                        propertyMap = propertyMap
-                    )
-                }
-                if (stopped.isFailure) {
+                val result = app.entryWriter.stop(entry.copy(startUnsaved = stored?.startUnsaved == true), tappedAt)
+                // The service was ended while the stop was being sent: no notification any more.
+                ensureActive()
+                if (result != EntryResult.Done && result != EntryResult.StoppedElsewhere) {
                     // The entry is still running in Notion. Clearing the local
                     // timer here would lose it silently; offline, that meant
                     // one tap on Stop and the entry ran on forever with nobody
                     // tracking it. Keep the timer and say so on the
                     // notification instead, so it can be stopped again.
-                    android.util.Log.e("TimerForegroundService", "Stop failed", stopped.exceptionOrNull())
+                    android.util.Log.e("TimerForegroundService", "Stop failed", (result as? EntryResult.Failed)?.error)
+                    if (this@TimerForegroundService.pageId != pageId) return@launch
                     stopFailed = true
                     val elapsed = (System.currentTimeMillis() - startMillis) / 1000L
                     startForegroundCompat(buildNotification(elapsed.coerceAtLeast(0L)))
@@ -278,10 +259,7 @@ class TimerForegroundService : Service() {
                     handler.post(ticker)
                     return@launch
                 }
-                val activeTimer = app.settingsRepository.getActiveTimer()
-                if (activeTimer != null && activeTimer.notionPageId == pageId) {
-                    app.settingsRepository.clearActiveTimer()
-                }
+                app.settingsRepository.clearActiveTimer(pageId)
                 // Explicit package: only this app's own receiver (MainActivity) gets the page ID.
                 sendBroadcast(Intent(ACTION_TIMER_STOPPED).apply {
                     setPackage(packageName)
@@ -402,20 +380,8 @@ class TimerForegroundService : Service() {
 
 
 
-    private fun roundToNearest(ms: Long, minutes: Int): Long {
-        val intervalMs = minutes * 60_000L
-        return Math.round(ms.toDouble() / intervalMs) * intervalMs
-    }
-
     private fun parseIso(iso: String): Long {
         return java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli()
-    }
-
-    // Seconds are dropped to match the rest of the app (and the desktop one).
-    private fun toNotionDateTime(ms: Long): String {
-        val odt = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault())
-            .withSecond(0).withNano(0)
-        return java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(odt)
     }
 
     private fun startForegroundCompat(notification: Notification) {

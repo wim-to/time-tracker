@@ -9,6 +9,7 @@ import to.wim.timetracker.service.TimerForegroundService
 import to.wim.timetracker.data.api.AuthClient
 import to.wim.timetracker.data.api.DeviceClient
 import to.wim.timetracker.data.api.SyncClient
+import to.wim.timetracker.data.repository.EntryWriter
 import to.wim.timetracker.data.repository.NotionRepository
 import to.wim.timetracker.data.repository.NotionSession
 import to.wim.timetracker.data.repository.PushRegistrar
@@ -29,6 +30,8 @@ class TimeTrackerApp : Application() {
     lateinit var settingsRepository: SettingsRepository
     lateinit var notionSession: NotionSession
     lateinit var notionRepository: NotionRepository
+    /** Writes every start and end, for the app's screen and the notification (one at a time). */
+    lateinit var entryWriter: EntryWriter
     lateinit var settingsSyncer: SettingsSyncer
     lateinit var pushRegistrar: PushRegistrar
 
@@ -48,6 +51,7 @@ class TimeTrackerApp : Application() {
             whileNotSyncing = { switch -> settingsSyncer.paused(switch) },
         )
         notionRepository = NotionRepository(notionSession, notionClient)
+        entryWriter = EntryWriter(notionRepository.entryPages())
         settingsSyncer = SettingsSyncer(settingsRepository, SyncClient(notionSession))
         pushRegistrar = PushRegistrar(
             wanted = { notionSession.isSignedIn() && settingsRepository.isSyncEnabled() },
@@ -102,6 +106,7 @@ class TimeTrackerApp : Application() {
         override suspend fun switchTo(key: AccountKey) {
             settingsRepository.switchAccountData(key)
             notionRepository.invalidateMetadataCache()
+            entryWriter.forget()
             // The running-timer notification, whose Stop button would write to the old entry.
             stopService(Intent(this@TimeTrackerApp, TimerForegroundService::class.java))
             ShortcutHelper.updateShortcuts(this@TimeTrackerApp, settingsRepository.getWorkspaces())

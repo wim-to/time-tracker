@@ -40,6 +40,10 @@ test('an empty server gets the settings of this device', () => {
 
 test('a new install with nothing to share never pushes', () => {
   assert.equal(syncDecision({ settingsUpdatedAt: null, lastSyncedUpdatedAt: null, hasSettings: false }, null), 'none');
+  // Also when its theme was changed: the copy on the server may just have been deleted.
+  assert.equal(syncDecision({ settingsUpdatedAt: T1, lastSyncedUpdatedAt: null, hasSettings: false }, null), 'none');
+  // A device that was in step and removed its last workspace does share that.
+  assert.equal(syncDecision({ settingsUpdatedAt: T2, lastSyncedUpdatedAt: T1, hasSettings: false }, null), 'push');
 });
 
 test('in step: nothing to do', () => {

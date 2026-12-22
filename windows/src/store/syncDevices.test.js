@@ -155,3 +155,19 @@ for (const [name, opt] of Object.entries({
   let fails = 0, first; for (let s = 1; s <= 25; s++) { const x = await run(s, opt); if (x.bad.length) { fails++; if (!first || x.log.length < first.log.length) first = { s, ...x }; } }
   assert.equal(fails, 0, JSON.stringify(first));
 });
+
+test('synced settings deleted, then a new device that only picked a theme: the other devices keep their workspaces', async () => {
+  const server = makeServer();
+  const [a, b] = [await makeDevice(server), await makeDevice(server)];
+  await a.do((s) => s.addWorkspace(ws('work')));
+  await a.sync();
+  await b.sync();
+  await a.do((s) => s.deleteSyncedSettings());
+  const fresh = await makeDevice(server);
+  await fresh.do((s) => s.setTheme('dark'));
+  await fresh.sync();
+  await b.sync();
+  assert.deepEqual(b.ws().map((w) => w.id), ['work']);
+  await fresh.sync();
+  assert.deepEqual(fresh.ws().map((w) => w.id), ['work']);
+});

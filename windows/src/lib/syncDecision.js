@@ -15,13 +15,15 @@
  *
  * A device that never synced and has no workspaces always takes the server's settings, also when
  * its theme or language was already changed: pushing its empty list would wipe the other devices.
+ * For the same reason it leaves an empty server empty: the copy there may just have been deleted,
+ * and devices that were in step with it still have their workspaces.
  *
  * @param {{ settingsUpdatedAt: string|null, lastSyncedUpdatedAt: string|null, hasSettings: boolean }} local
  * @param {{ updatedAt: string }|null} remote
  */
 export function syncDecision(local, remote) {
   const { settingsUpdatedAt: localAt, lastSyncedUpdatedAt: syncedAt, hasSettings } = local;
-  if (!remote) return localAt || hasSettings ? 'push' : 'none';
+  if (!remote) return syncedAt || hasSettings ? 'push' : 'none';
   if (!syncedAt && !hasSettings) return 'pull';
   const changedHere = localAt ? localAt !== syncedAt : hasSettings;
   if (startedAgain(local, remote)) return 'merge';

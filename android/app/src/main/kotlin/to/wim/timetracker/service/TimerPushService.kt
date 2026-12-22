@@ -49,7 +49,7 @@ class TimerPushService : FirebaseMessagingService() {
                         sendBroadcast(Intent(ACTION_ACTIVE_TIMER_CHANGED).setPackage(packageName))
                     }
                     is RemoteTimerAction.Clear -> {
-                        app.settingsRepository.clearActiveTimer()
+                        app.settingsRepository.clearActiveTimer(action.pageId)
                         stopService(Intent(this@TimerPushService, TimerForegroundService::class.java))
                         sendBroadcast(
                             Intent(TimerForegroundService.ACTION_TIMER_STOPPED)
